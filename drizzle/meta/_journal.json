@@ -43,6 +43,13 @@
       "when": 1794984844789,
       "tag": "0005_department_link_token",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796277959804,
+      "tag": "0006_expansion_tables",
+      "breakpoints": true
     }
   ]
 }

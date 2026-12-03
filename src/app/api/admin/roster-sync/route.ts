@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { adminLogs, departments, grades, students, studentPrivate } from '@/lib/schema';
+import { adminLogs, departments, grades, students, studentPrivate, teachers } from '@/lib/schema';
 import { ApiError, badRequest, withErrorHandling } from '@/lib/api-utils';
 import { clientIp, requireAdmin } from '@/lib/admin-auth';
 import { UUID_RE } from '@/lib/department-admin';
@@ -255,10 +255,31 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
                 .where(inArray(students.id, missing.map((r) => r.student.id)))
         );
     }
+    // 6) 교사 행 동기화 (이름이 같으면 연락처 갱신, 없으면 새 교사 추가)
+    let teachersSynced = 0;
+    if (roster.teachers.length > 0) {
+        const existingTeachers = await db
+            .select()
+            .from(teachers)
+            .where(eq(teachers.departmentId, departmentId));
+        const byName = new Map(existingTeachers.map((t) => [t.name, t]));
+        for (const rt of roster.teachers) {
+            const found = byName.get(rt.name);
+            if (found) {
+                if (rt.phone && rt.phone !== found.phone) {
+                    queries.push(db.update(teachers).set({ phone: rt.phone, active: true }).where(eq(teachers.id, found.id)));
+                    teachersSynced++;
+                }
+            } else {
+                queries.push(db.insert(teachers).values({ departmentId, name: rt.name, phone: rt.phone, active: true }));
+                teachersSynced++;
+            }
+        }
+    }
     queries.push(
         db.insert(adminLogs).values({
             action: 'import',
-            summary: `${dep.name} 교적 명단 동기화: 갱신 ${matched.length}명(이동 ${moved.length}), 추가 ${newStudents.length}명, 등록 필요 ${missing.length}명`,
+            summary: `${dep.name} 교적 명단 동기화: 갱신 ${matched.length}명(이동 ${moved.length}), 추가 ${newStudents.length}명, 등록 필요 ${missing.length}명${teachersSynced > 0 ? `, 교사 ${teachersSynced}명 반영` : ''}`,
             count: matched.length + newStudents.length,
             ip: clientIp(req),
         })

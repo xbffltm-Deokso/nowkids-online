@@ -13,6 +13,7 @@ import {
     withErrorHandling,
 } from '@/lib/api-utils';
 import { departmentFromToken } from '@/lib/department-link';
+import { enforceLinkRateLimit } from '@/lib/link-rate-limit';
 
 // POST /api/link/[token]/new-friend { name, birthDate, gender, classId?, date, force? }
 // 새 친구를 "새친구" 상태 학생으로 바로 만들고 그날 출석으로 기록. 교역자가 확인하면 "재학"으로 바꿈
@@ -20,6 +21,7 @@ import { departmentFromToken } from '@/lib/department-link';
 export const POST = withErrorHandling(async (req: NextRequest, { params }: { params: Promise<{ token: string }> }) => {
     const { token } = await params;
     const dep = await departmentFromToken(token);
+    await enforceLinkRateLimit(req, dep.id);
     const body = asObject(await readJson(req));
 
     const name = requireString(body.name, 'name').trim().slice(0, 30);

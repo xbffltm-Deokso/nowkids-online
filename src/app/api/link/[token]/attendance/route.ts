@@ -14,6 +14,7 @@ import {
 } from '@/lib/api-utils';
 import { departmentFromToken } from '@/lib/department-link';
 import { writeAttendance } from '@/lib/attendance-write';
+import { enforceLinkRateLimit } from '@/lib/link-rate-limit';
 
 // POST /api/link/[token]/attendance
 // { date, changes: [{ studentId, status, reason }], fillAbsent: [studentId] }
@@ -23,6 +24,7 @@ const MAX_STUDENTS = 300;
 export const POST = withErrorHandling(async (req: NextRequest, { params }: { params: Promise<{ token: string }> }) => {
     const { token } = await params;
     const dep = await departmentFromToken(token);
+    await enforceLinkRateLimit(req, dep.id);
     const body = asObject(await readJson(req));
     const date = requireDate(body.date, 'date');
 

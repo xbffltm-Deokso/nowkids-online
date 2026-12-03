@@ -151,7 +151,7 @@ export const adminLogs = pgTable(
     'admin_logs',
     {
         id: serial('id').primaryKey(),
-        action: text('action').notNull(), // 'import' | 'export' | 'promote' | 'link' | 'department'
+        action: text('action').notNull(), // 'import' | 'export' | 'promote' | 'link' | 'department' | 'report' | 'teacher'
         summary: text('summary').notNull(),
         count: integer('count').notNull(),
         ip: text('ip').notNull(),
@@ -160,6 +160,112 @@ export const adminLogs = pgTable(
     (t) => [index('admin_logs_action_created_idx').on(t.action, t.createdAt)]
 );
 
+// 학생 이동·진급·졸업 이력
+export const studentMoves = pgTable(
+    'student_moves',
+    {
+        id: serial('id').primaryKey(),
+        studentId: text('student_id')
+            .notNull()
+            .references(() => students.id, { onDelete: 'cascade' }),
+        fromDepartmentId: uuid('from_department_id').references(() => departments.id, { onDelete: 'set null' }),
+        toDepartmentId: uuid('to_department_id').references(() => departments.id, { onDelete: 'set null' }),
+        fromGradeId: uuid('from_grade_id').references(() => grades.id, { onDelete: 'set null' }),
+        toGradeId: uuid('to_grade_id').references(() => grades.id, { onDelete: 'set null' }),
+        date: date('date').notNull(),
+        reason: text('reason').notNull(), // 'promote' | 'transfer' | 'graduate'
+        note: text('note'),
+        createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index('student_moves_student_date_idx').on(t.studentId, t.date)]
+);
+
+// 교사 명단 (연락처는 개인정보 취급 — 관리자 API에서만 조회)
+export const teachers = pgTable(
+    'teachers',
+    {
+        id: uuid('id').primaryKey().defaultRandom(),
+        departmentId: uuid('department_id')
+            .notNull()
+            .references(() => departments.id, { onDelete: 'cascade' }),
+        name: text('name').notNull(),
+        classId: uuid('class_id').references(() => classes.id, { onDelete: 'set null' }),
+        role: text('role'), // 예: 담임, 부담임, 부장, 교역자
+        phone: text('phone'),
+        active: boolean('active').notNull().default(true),
+        createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index('teachers_department_idx').on(t.departmentId)]
+);
+
+// 교사 출결 (기본값은 출석 — 결석 또는 사유 변경 시 저장)
+export const teacherAttendance = pgTable(
+    'teacher_attendance',
+    {
+        id: serial('id').primaryKey(),
+        teacherId: uuid('teacher_id')
+            .notNull()
+            .references(() => teachers.id, { onDelete: 'cascade' }),
+        date: date('date').notNull(),
+        present: boolean('present').notNull().default(true),
+        reason: text('reason'),
+        updatedBy: text('updated_by'),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [uniqueIndex('teacher_attendance_teacher_date_idx').on(t.teacherId, t.date)]
+);
+
+// 부서별 주일보고 (교육1부 전체 항목, 교육2부는 notes만 입력)
+export const weeklyReports = pgTable(
+    'weekly_reports',
+    {
+        id: serial('id').primaryKey(),
+        departmentId: uuid('department_id')
+            .notNull()
+            .references(() => departments.id, { onDelete: 'cascade' }),
+        date: date('date').notNull(),
+        offering: integer('offering'), // 원 단위
+        worshipTopic: text('worship_topic'),
+        thisWeekActivity: text('this_week_activity'),
+        nextWeekActivity: text('next_week_activity'),
+        notes: text('notes'),
+        sheetWrittenAt: timestamp('sheet_written_at', { withTimezone: true }),
+        sheetWrittenBy: text('sheet_written_by'),
+        updatedBy: text('updated_by'),
+        updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [uniqueIndex('weekly_reports_department_date_idx').on(t.departmentId, t.date)]
+);
+
+// 연도별 주일보고서 구글 시트 설정
+export const reportSheets = pgTable('report_sheets', {
+    year: integer('year').primaryKey(),
+    spreadsheetId: text('spreadsheet_id').notNull(),
+    sheetUrl: text('sheet_url'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// 평균 출석 계산에서 제외할 주일 (명절 등)
+export const excludedWeeks = pgTable('excluded_weeks', {
+    date: date('date').primaryKey(),
+    reason: text('reason').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+// 교사 출석 링크 저장 요청 횟수 제한용
+export const linkWriteHits = pgTable(
+    'link_write_hits',
+    {
+        id: serial('id').primaryKey(),
+        ip: text('ip').notNull(),
+        departmentId: uuid('department_id').references(() => departments.id, { onDelete: 'cascade' }),
+        createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index('link_write_hits_ip_created_idx').on(t.ip, t.createdAt)]
+);
+
 export type StudentRow = typeof students.$inferSelect;
 export type DepartmentRow = typeof departments.$inferSelect;
 export type AttendanceRow = typeof attendanceRecords.$inferSelect;
+export type TeacherRow = typeof teachers.$inferSelect;
+export type WeeklyReportRow = typeof weeklyReports.$inferSelect;

@@ -1,4 +1,4 @@
-import { Student, AttendanceRecord, AttendanceSummaryResult, PrivateImportResult, AdminLog, PromoteResult, StudentScope } from '@/types';
+import { Student, AttendanceRecord, AttendanceSummaryResult, PrivateImportResult, AdminLog, PromoteResult, PromotionPreview, StudentScope } from '@/types';
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
     const res = await fetch(url, init);
@@ -134,9 +134,21 @@ export async function downloadPromotionDb(
     URL.revokeObjectURL(url);
 }
 
+// 부서 기반 진급 미리보기
+export function fetchPromotionPreview(): Promise<PromotionPreview> {
+    return request('/api/admin/promote');
+}
+
 // 학년 진급 처리 (한 해에 한 번)
-export function promoteStudents(adminPassword: string): Promise<PromoteResult> {
-    return request('/api/admin/promote', { method: 'POST', headers: adminHeaders(adminPassword) });
+export function promoteStudents(
+    adminPassword: string,
+    overrides: { studentId: string; toDepartmentId: string | null; graduate?: boolean }[] = []
+): Promise<PromoteResult> {
+    return request('/api/admin/promote', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...adminHeaders(adminPassword) },
+        body: JSON.stringify({ overrides }),
+    });
 }
 
 // 바꾼 학생만 저장 (+ 기록 없던 학생은 결석으로 채움, 이미 있으면 그대로)

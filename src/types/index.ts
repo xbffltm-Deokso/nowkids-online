@@ -70,15 +70,48 @@ export interface PrivateImportResult {
 
 export interface AdminLog {
     id: number;
-    action: 'import' | 'export' | 'promote' | 'link' | 'department';
+    action: 'import' | 'export' | 'promote' | 'link' | 'department' | 'report' | 'teacher';
     summary: string;
     count: number;
     createdAt: string;
 }
 
+export interface GradedPromotionGroup {
+    fromDepartmentId: string;
+    fromDepartmentName: string;
+    fromGradeId: string;
+    fromGradeName: string;
+    toDepartmentId: string | null;
+    toDepartmentName: string | null;
+    toGradeId: string | null;
+    toGradeName: string | null;
+    action: 'promote' | 'graduate';
+    count: number;
+}
+
+export interface UngradedCandidate {
+    studentId: string;
+    name: string;
+    departmentId: string;
+    departmentName: string;
+    age: number | null;
+    ageMax: number | null;
+    suggested: boolean;
+    defaultToDepartmentId: string | null;
+    defaultToDepartmentName: string | null;
+}
+
+export interface PromotionPreview {
+    year: number;
+    alreadyPromoted: boolean;
+    gradedGroups: GradedPromotionGroup[];
+    ungradedCandidates: UngradedCandidate[];
+    departments: { id: string; name: string }[];
+}
+
 export interface PromoteResult {
     year: number;
-    graduated: number; // 마지막 학년 → 중등부 진급
+    graduated: number; // 마지막 학년(다음 부서 없음) → 졸업/진급
     moved: { from: string; to: string; count: number }[];
 }
 
@@ -129,4 +162,26 @@ export interface DepartmentDetail {
 export interface DepartmentOverview {
     divisions: { id: string; name: string }[];
     departments: DepartmentDetail[];
+}
+
+export interface TeacherInfo {
+    id: string;
+    departmentId: string;
+    name: string;
+    classId: string | null;
+    role: string | null;
+    phone: string | null;
+    active: boolean;
+    presentWeeks: number;
+    totalWeeks: number;
+    attendanceRate: number | null;
+}
+
+export interface TeacherAttendanceItem {
+    teacherId: string;
+    name: string;
+    role: string | null;
+    classId: string | null;
+    present: boolean;
+    reason: string;
 }

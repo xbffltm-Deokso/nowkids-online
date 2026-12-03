@@ -21,15 +21,22 @@ import StudentManagementPanel from '@/components/organisms/StudentManagementPane
 import Ch2chSyncPanel from '@/components/organisms/Ch2chSyncPanel';
 import AttendanceStatsPanel from '@/components/organisms/AttendanceStatsPanel';
 import AdminDataPanel from '@/components/organisms/AdminDataPanel';
+import TeacherPanel from '@/components/organisms/TeacherPanel';
+import WeeklyReportPanel from '@/components/organisms/WeeklyReportPanel';
+import OverviewDashboardPanel from '@/components/organisms/OverviewDashboardPanel';
+import AttendanceChangesCard from '@/components/organisms/AttendanceChangesCard';
 import { useDepartments } from '@/hooks/useDepartments';
 import { useAdminAttendance, AttendanceMatrixRow } from '@/hooks/useAdminAttendance';
 import { getSundayOfCurrentWeek, getQuarter, getQuarterRange, getSundaysInRange } from '@/utils/dateUtils';
 
-// 위: 부서 탭(출석 관리·출석 통계·학생 관리에 적용), 아래: 기능 탭
+// 위: 부서 탭(출석 관리·출석 통계·학생 관리·교사 관리에 적용), 아래: 기능 탭
 const SECTIONS = [
     { label: '출석 관리', perDepartment: true },
     { label: '출석 통계', perDepartment: true },
     { label: '학생 관리', perDepartment: true },
+    { label: '교사 관리', perDepartment: true },
+    { label: '주일보고', perDepartment: false },
+    { label: '전체 대시보드', perDepartment: false },
     { label: 'ch2ch 연동', perDepartment: false },
     { label: '부서·진급·개인정보', perDepartment: false },
 ];
@@ -207,6 +214,7 @@ export default function AdminPage() {
                                 onSaveBatch={saveBatchAttendance}
                             />
                         )}
+                        <AttendanceChangesCard departmentId={department.id} onReverted={departments.reload} />
                     </>
                 )}
 
@@ -221,9 +229,22 @@ export default function AdminPage() {
                     />
                 )}
 
-                {topTab === 3 && <Ch2chSyncPanel />}
+                {topTab === 3 && department && <TeacherPanel key={department.id} department={department} />}
 
-                {topTab === 4 && <AdminDataPanel onDepartmentsChanged={departments.reload} />}
+                {topTab === 4 && <WeeklyReportPanel />}
+
+                {topTab === 5 && (
+                    <OverviewDashboardPanel
+                        onSelectDepartment={(id) => {
+                            departments.select(id);
+                            setTopTab(0);
+                        }}
+                    />
+                )}
+
+                {topTab === 6 && <Ch2chSyncPanel />}
+
+                {topTab === 7 && <AdminDataPanel onDepartmentsChanged={departments.reload} />}
             </Container>
         </Box>
     );
