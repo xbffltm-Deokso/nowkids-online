@@ -6,7 +6,8 @@ import { ApiError } from '@/lib/api-utils';
 import { clientIp } from '@/lib/admin-auth';
 
 const WINDOW_MS = 10 * 60 * 1000; // 10분
-const MAX_HITS_PER_IP = 60;
+// 교회 와이파이는 교사 100여 명이 IP 하나를 같이 씀 → 주일 1시에 몰려 저장하고 고쳐 다시 저장해도 넉넉하게
+const MAX_HITS_PER_IP = 600;
 const RETENTION_MS = 24 * 60 * 60 * 1000; // 24시간 지난 기록 자동 정리
 
 // 교사 출석 링크 저장 요청 횟수 제한 (DB 기반, 오래된 기록 자동 삭제)
