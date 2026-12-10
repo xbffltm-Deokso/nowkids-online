@@ -19,7 +19,7 @@ interface StudentRowProps {
     onRemoveStudent?: (studentId: string) => void;
 }
 
-const PRESET_REASONS = ['여행', '병결', '상례', '대회 출전'];
+const PRESET_REASONS = ['여행', '병결', '상례', '대회 출전', '시험/학원'];
 
 export default function StudentRow({ 
     student, 

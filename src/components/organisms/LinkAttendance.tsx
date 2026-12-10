@@ -26,7 +26,11 @@ import { LinkRoster } from "@/types";
 // 바꾼 학생만 저장하고, 고른 반에서 기록이 없는 학생은 결석으로 채움(다른 선생님이 먼저 저장했으면 그대로 둠)
 const UNASSIGNED = "__unassigned__";
 const NO_GRADE = "__none__";
-const REASONS = ["여행", "가족모임", "아픔", "기타"];
+const REASONS = ["여행", "가족모임", "아픔", "시험/학원"];
+// "기타"를 누르면 짧은 사유를 직접 적을 수 있음. 적은 글이 그대로 사유로 저장됨(비워 두면 "기타")
+const OTHER = "기타";
+const OTHER_MAX = 30;
+const isOtherReason = (reason: string | null) => reason !== null && !REASONS.includes(reason);
 
 type Mark = { status: boolean; reason: string | null };
 
@@ -385,6 +389,34 @@ export default function LinkAttendance({ token }: { token: string }) {
                           }
                         />
                       ))}
+                      <Chip
+                        size="small"
+                        label={OTHER}
+                        variant={isOtherReason(mark.reason) ? "filled" : "outlined"}
+                        onClick={() =>
+                          setMark(s.id, {
+                            status: false,
+                            reason: isOtherReason(mark.reason) ? null : OTHER,
+                          })
+                        }
+                      />
+                      {isOtherReason(mark.reason) && (
+                        <TextField
+                          size="small"
+                          fullWidth
+                          autoFocus
+                          placeholder="사유를 짧게 적어 주세요"
+                          value={mark.reason === OTHER ? "" : (mark.reason ?? "")}
+                          onChange={(e) =>
+                            setMark(s.id, {
+                              status: false,
+                              reason: e.target.value.trim() ? e.target.value.slice(0, OTHER_MAX) : OTHER,
+                            })
+                          }
+                          slotProps={{ htmlInput: { maxLength: OTHER_MAX } }}
+                          sx={{ mt: 0.5 }}
+                        />
+                      )}
                     </Stack>
                   )}
                 </Paper>
