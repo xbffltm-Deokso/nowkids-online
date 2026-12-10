@@ -135,6 +135,9 @@ export interface LinkRoster {
     defaultDate: string;
     grades: { id: string; name: string }[];
     classes: { id: string; name: string }[];
+    // 반 버튼 목록 (반 + 학년별 미배정). gradeId로 학년 버튼에 묶음, name은 학년을 뺀 반 이름("1반")
+    options: { key: string; name: string; gradeId: string | null; count: number }[];
+    classKey: string | null; // students를 불러온 반 (반을 고르기 전에는 null, students는 빈 배열)
     students: { id: string; name: string; gradeId: string | null; classId: string | null; status: string }[];
     attendance: Record<string, { status: boolean; reason: string | null }>;
 }
