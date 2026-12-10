@@ -247,8 +247,52 @@ const WEEKLY_HEADERS = [
 const WEEKLY_WIDTHS = [100, 53, 64, 56, 63, 63, 63, 60, 78, 82, 76, 160, 140, 140, 249];
 const COLS = WEEKLY_HEADERS.length; // A~O
 
+// ───────────────────────── 탭 사이 참조 ─────────────────────────
+// 2026 주일보고서처럼 칸끼리 함수로 이어 둠. 시트에서 출석 숫자나 결석 교사를 손으로 고쳐도
+// 합계·총합·교사출결·재적 탭 누적·평균이 따라 바뀜.
+type AllReports = Awaited<ReturnType<typeof buildAllWeeklyReports>>;
+
+const quoteTab = (title: string) => `'${title.replace(/'/g, "''")}'`;
+const a1 = (col: number, row0: number) => `${colLetter(col)}${row0 + 1}`;
+const ref = (tab: string, col: number, row0: number) => `${quoteTab(tab)}!$${colLetter(col)}$${row0 + 1}`;
+const f = (formula: string): CellVal => ({ formula });
+
+// 재적 탭 배치(0부터 세는 행 번호). 주차 탭이 이 위치를 참조하므로 먼저 계산
+interface EnrolledLayout {
+    blocks: { start: number; sumRow: number; ageRows: Map<string, number> }[];
+    totalRow: number;
+    deptRow0: number; // 오른쪽 부서별 출석 첫 행
+    ageRow0: number; // 오른쪽 연령별 출석 첫 행
+    ageLabels: string[];
+}
+
+function deptAges(dept: DepartmentWeeklyReportData) {
+    const ages = dept.ageRows.filter((a) => a.ageLabel !== '새친구');
+    return ages.length > 0 ? ages : [{ ageLabel: '-', enrolled: 0, present: 0 }];
+}
+
+function enrolledLayout(schoolDepts: DepartmentWeeklyReportData[]): EnrolledLayout {
+    let r = 1;
+    const blocks = schoolDepts.map((dept) => {
+        const ageRows = new Map<string, number>();
+        const start = r;
+        for (const a of deptAges(dept)) ageRows.set(a.ageLabel, r++);
+        const sumRow = r++;
+        return { start, sumRow, ageRows };
+    });
+    const deptRow0 = 1;
+    const ageRow0 = deptRow0 + schoolDepts.length + 2;
+    return { blocks, totalRow: r, deptRow0, ageRow0, ageLabels: [...AGE_LIST, '기타'] };
+}
+
+// 주차 탭에서 재적 탭이 가져갈 칸 위치
+interface WeeklyRefs {
+    deptSumRows: number[]; // 부서별 학생출결 합계 행
+    ageTotalRows: Map<string, number>; // 연령 합계 표의 행
+}
+
 // ───────────────────────── 주차 탭(MM.DD) ─────────────────────────
-function paintWeeklyTab(p: SheetPainter, date: string, all: Awaited<ReturnType<typeof buildAllWeeklyReports>>) {
+function paintWeeklyTab(p: SheetPainter, date: string, all: AllReports, layout: EnrolledLayout): WeeklyRefs {
     const schoolDepts = all.departments.filter((d) => d.kind === 'school');
     const reportOnlyDepts = all.departments.filter((d) => d.kind === 'report_only');
     const [y, m, d] = date.split('-').map(Number);
@@ -286,27 +330,33 @@ function paintWeeklyTab(p: SheetPainter, date: string, all: Awaited<ReturnType<t
 
     // 부서 블록
     let r = 4;
-    for (const dept of schoolDepts) {
-        r = paintDeptBlock(p, r, dept);
-    }
+    const tableStart = r;
+    const deptTops: number[] = [];
+    const deptSumRows: number[] = [];
+    const ageCells = new Map<string, number[]>(); // 연령 → 학생출결 칸 행들
+    schoolDepts.forEach((dept, i) => {
+        const block = paintDeptBlock(p, r, dept, i, layout);
+        deptTops.push(r);
+        deptSumRows.push(block.sumRow);
+        for (const [label, row] of block.ageRows) ageCells.set(label, [...(ageCells.get(label) ?? []), row]);
+        r = block.end;
+    });
 
     // 총합
-    const t = all.totals;
-    const sumAvg = schoolDepts.reduce((a, x) => a + Math.floor(x.avgAttendance), 0);
-    const sumMax = schoolDepts.reduce((a, x) => a + x.maxAttendance, 0);
+    const colSum = (c: number) => f(`=SUM(${a1(c, tableStart)}:${a1(c, r - 1)})`);
     p.values(r, 0, [
         [
             '총합',
             '',
-            t.studentEnrolled,
-            t.studentPresent + t.newFriendPresent,
-            sumAvg,
-            sumMax,
-            t.teacherEnrolled,
-            t.teacherPresent,
+            colSum(2),
+            f(`=${deptSumRows.map((x) => a1(3, x)).join('+') || '0'}`),
+            f(`=${deptTops.map((x) => `ROUNDDOWN(${a1(4, x)})`).join('+') || '0'}`),
+            colSum(5),
+            colSum(6),
+            colSum(7),
             '',
             '',
-            t.offering,
+            colSum(10),
         ],
     ]);
     // A열은 고정 열이라 A:B를 병합할 수 없다(구글 시트 제한). 총합은 A에만 둔다.
@@ -345,11 +395,22 @@ function paintWeeklyTab(p: SheetPainter, date: string, all: Awaited<ReturnType<t
     p.borders(r, 10, r + noteRows, COLS);
     r += noteRows + 1;
 
-    // 연령 합계
+    // 연령 합계: 재적은 재적 탭, 출석은 위 부서 칸을 더함
+    const ageTotalRows = new Map<string, number>();
     if (all.ageTotals.length > 0) {
+        const enrolledRows = (label: string) => layout.blocks.map((b) => b.ageRows.get(label)).filter((x): x is number => x !== undefined);
         p.values(r, 0, [
             ['연령 합계', '재적', '출석'],
-            ...all.ageTotals.map((a) => [ageNumber(a.ageLabel), a.enrolled, a.present]),
+            ...all.ageTotals.map((a, i) => {
+                ageTotalRows.set(a.ageLabel, r + 1 + i);
+                const er = enrolledRows(a.ageLabel);
+                const pr = ageCells.get(a.ageLabel) ?? [];
+                return [
+                    ageNumber(a.ageLabel),
+                    er.length ? f(`=${er.map((x) => ref(ENROLLED_TAB, 2, x)).join('+')}`) : a.enrolled,
+                    pr.length ? f(`=${pr.map((x) => a1(3, x)).join('+')}`) : a.present,
+                ];
+            }),
         ]);
         const end = r + 1 + all.ageTotals.length;
         p.base(r, 0, end, 3);
@@ -362,11 +423,19 @@ function paintWeeklyTab(p: SheetPainter, date: string, all: Awaited<ReturnType<t
     }
 
     p.widths(WEEKLY_WIDTHS);
+    return { deptSumRows, ageTotalRows };
 }
 
-function paintDeptBlock(p: SheetPainter, start: number, dept: DepartmentWeeklyReportData): number {
-    const ages = dept.ageRows.filter((a) => a.ageLabel !== '새친구');
-    const ageRows = ages.length > 0 ? ages : [{ ageLabel: '-', enrolled: 0, present: 0 }];
+function paintDeptBlock(
+    p: SheetPainter,
+    start: number,
+    dept: DepartmentWeeklyReportData,
+    index: number,
+    layout: EnrolledLayout
+): { end: number; sumRow: number; ageRows: Map<string, number> } {
+    const ageRows = deptAges(dept);
+    const block = layout.blocks[index];
+    const statRow = layout.deptRow0 + index;
     const absent = dept.absentTeachers;
     const height = Math.max(ageRows.length + 2, absent.length);
     const extra = height - (ageRows.length + 2); // 결석 교사가 많을 때 마지막 연령 줄을 늘림
@@ -376,11 +445,12 @@ function paintDeptBlock(p: SheetPainter, start: number, dept: DepartmentWeeklyRe
 
     const rows: CellVal[][] = Array.from({ length: height }, () => Array(COLS).fill(''));
     rows[0][0] = dept.departmentName;
-    rows[0][2] = dept.studentEnrolled;
-    rows[0][4] = dept.avgAttendance;
-    rows[0][5] = dept.maxAttendance;
-    rows[0][6] = dept.teacherEnrolled;
-    rows[0][7] = dept.teacherPresent;
+    // 재적·평균·최대는 재적 탭에서, 교사출결은 교사재적 − 결석 교사 이름 수
+    rows[0][2] = block ? f(`=${ref(ENROLLED_TAB, 2, block.sumRow)}`) : dept.studentEnrolled;
+    rows[0][4] = f(`=${ref(ENROLLED_TAB, 6, statRow)}`);
+    rows[0][5] = f(`=${ref(ENROLLED_TAB, 5, statRow)}`);
+    rows[0][6] = block ? f(`=${ref(ENROLLED_TAB, 3, block.sumRow)}`) : dept.teacherEnrolled;
+    rows[0][7] = f(`=${a1(6, start)}-COUNTA(${a1(8, start)}:${a1(8, end - 1)})`);
     rows[0][10] = dept.report.offering ?? '';
     rows[0][11] = dept.report.worshipTopic;
     rows[0][12] = dept.report.thisWeekActivity;
@@ -393,7 +463,8 @@ function paintDeptBlock(p: SheetPainter, start: number, dept: DepartmentWeeklyRe
     rows[newFriendRow - start][1] = '새친구';
     rows[newFriendRow - start][3] = dept.newFriendPresent;
     rows[sumRow - start][1] = '합계';
-    rows[sumRow - start][3] = dept.studentPresent + dept.newFriendPresent;
+    rows[sumRow - start][3] = f(`=SUM(${a1(3, start)}:${a1(3, sumRow - 1)})`);
+    const ageRowMap = new Map(ageRows.map((a, i) => [a.ageLabel, start + i] as [string, number]));
     absent.forEach((a, i) => {
         rows[i][8] = a.name;
         rows[i][9] = a.reason ?? '';
@@ -431,7 +502,7 @@ function paintDeptBlock(p: SheetPainter, start: number, dept: DepartmentWeeklyRe
     p.format(start, 0, start + 1, 1, {
         textFormat: { bold: true, fontFamily: 'Arial', fontSize: 10 },
     });
-    return end;
+    return { end, sumRow, ageRows: ageRowMap };
 }
 
 // ───────────────────────── 재적 탭(한 해 누적) ─────────────────────────
@@ -465,8 +536,11 @@ function colLetter(index: number): string {
 function paintEnrolledTab(
     p: SheetPainter,
     date: string,
-    all: Awaited<ReturnType<typeof buildAllWeeklyReports>>,
-    excluded: Set<string>
+    all: AllReports,
+    excluded: Set<string>,
+    layout: EnrolledLayout,
+    weeklyTab: string,
+    weeklyRefs: WeeklyRefs
 ) {
     const schoolDepts = all.departments.filter((d) => d.kind === 'school');
     const sundays = sundaysOfYear(all.year);
@@ -482,18 +556,17 @@ function paintEnrolledTab(
             fields: 'userEnteredValue,userEnteredFormat',
         },
     });
+    // 연령별 재적·교사 재적은 DB 값, 합계·총합은 함수
     const left: CellVal[][] = [['부서', '연령', '학생재적', '교사재적']];
     const blocks: { start: number; end: number }[] = [];
-    for (const dept of schoolDepts) {
-        const ages = dept.ageRows.filter((a) => a.ageLabel !== '새친구');
-        const start = left.length;
-        (ages.length > 0 ? ages : [{ ageLabel: '-', enrolled: 0, present: 0 }]).forEach((a, i) =>
-            left.push([i === 0 ? dept.departmentName : '', ageNumber(a.ageLabel), a.enrolled, ''])
-        );
-        left.push(['', '합계', dept.studentEnrolled, dept.teacherEnrolled]);
-        blocks.push({ start, end: left.length });
-    }
-    left.push(['총합', '', all.totals.studentEnrolled, all.totals.teacherEnrolled]);
+    schoolDepts.forEach((dept, i) => {
+        const b = layout.blocks[i];
+        deptAges(dept).forEach((a, j) => left.push([j === 0 ? dept.departmentName : '', ageNumber(a.ageLabel), a.enrolled, '']));
+        left.push(['', '합계', f(`=SUM(${a1(2, b.start)}:${a1(2, b.sumRow - 1)})`), dept.teacherEnrolled]);
+        blocks.push({ start: b.start, end: b.sumRow + 1 });
+    });
+    const sumOf = (c: number) => f(`=${layout.blocks.map((b) => a1(c, b.sumRow)).join('+') || '0'}`);
+    left.push(['총합', '', sumOf(2), sumOf(3)]);
     p.values(0, 0, left);
     p.base(0, 0, left.length, 4);
     p.bg(0, 0, 1, 4, C.title);
@@ -516,10 +589,8 @@ function paintEnrolledTab(
     p.borders(0, 0, left.length, 4);
 
     // ── 오른쪽(E~): 부서·연령별 주차 출석 누적
-    const deptRow0 = 1;
-    const ageHeaderRow = deptRow0 + schoolDepts.length + 1;
-    const ageRow0 = ageHeaderRow + 1;
-    const ageLabels = [...AGE_LIST, '기타'];
+    const { deptRow0, ageRow0, ageLabels } = layout;
+    const ageHeaderRow = ageRow0 - 1;
     const rightEnd = ageRow0 + ageLabels.length;
 
     const excludedCriteria = sundays
@@ -545,29 +616,30 @@ function paintEnrolledTab(
         header.push({ formula: `=DATE(${yy},${mm},${dd})` });
     });
     p.values(0, 4, [header]);
-    schoolDepts.forEach((dept, i) =>
-        p.values(deptRow0 + i, 4, [[dept.departmentName, ...statFormulas(deptRow0 + i + 1)]])
-    );
+    schoolDepts.forEach((dept, i) => p.values(deptRow0 + i, 4, [[dept.departmentName, ...statFormulas(deptRow0 + i + 1)]]));
     p.values(ageHeaderRow, 4, [['연령별 출석']]);
     ageLabels.forEach((label, i) => p.values(ageRow0 + i, 4, [[ageNumber(label), ...statFormulas(ageRow0 + i + 1)]]));
 
-    // 이번 주 칸
+    // 이번 주 칸: 그 주 탭의 합계 칸을 참조(2026 재적 탭과 같은 방식)
     if (weekIdx >= 0) {
         const col = WEEK_COL0 + weekIdx;
         p.values(
             deptRow0,
             col,
-            schoolDepts.map((dept) => [dept.studentPresent + dept.newFriendPresent])
+            weeklyRefs.deptSumRows.map((row) => [f(`=IFERROR(${ref(weeklyTab, 3, row)})`)])
         );
-        const presentByAge = new Map<string, number>();
-        for (const a of all.ageTotals) {
-            const key = AGE_LIST.includes(a.ageLabel) ? a.ageLabel : '기타';
-            presentByAge.set(key, (presentByAge.get(key) ?? 0) + a.present);
+        const rowsByAge = new Map<string, number[]>();
+        for (const [label, row] of weeklyRefs.ageTotalRows) {
+            const key = AGE_LIST.includes(label) ? label : '기타';
+            rowsByAge.set(key, [...(rowsByAge.get(key) ?? []), row]);
         }
         p.values(
             ageRow0,
             col,
-            ageLabels.map((l) => [presentByAge.get(l) ?? 0])
+            ageLabels.map((l) => {
+                const rows = rowsByAge.get(l);
+                return [rows ? f(`=IFERROR(${rows.map((row) => ref(weeklyTab, 2, row)).join('+')})`) : 0];
+            })
         );
     }
 
@@ -673,10 +745,11 @@ export async function writeWeeklyReportToSheet(spreadsheetId: string, date: stri
         },
     });
 
+    const layout = enrolledLayout(all.departments.filter((d) => d.kind === 'school'));
     const weekly = new SheetPainter(weeklyId);
-    paintWeeklyTab(weekly, date, all);
+    const weeklyRefs = paintWeeklyTab(weekly, date, all, layout);
     const enrolled = new SheetPainter(enrolledId);
-    paintEnrolledTab(enrolled, date, all, excluded);
+    paintEnrolledTab(enrolled, date, all, excluded, layout, tabTitle, weeklyRefs);
 
     await sheetsFetch(token, `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`, {
         method: 'POST',
