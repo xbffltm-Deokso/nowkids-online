@@ -64,6 +64,11 @@ export default function WeeklyReportPanel() {
                         });
                         const json = await res.json();
                         if (!res.ok) throw new Error(json?.error || '주일보고 불러오기 실패');
+                        // 보고만 하는 부서(교육2부 등)는 출석 부서 뒤로
+                        json.departments = [...json.departments].sort(
+                            (a: DepartmentWeeklyReportData, b: DepartmentWeeklyReportData) =>
+                                Number(a.kind === 'report_only') - Number(b.kind === 'report_only')
+                        );
                         setData(json);
                         setSelectedId((prev) =>
                             json.departments.some((d: DepartmentWeeklyReportData) => d.departmentId === prev)
