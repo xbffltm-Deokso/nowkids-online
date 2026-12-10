@@ -162,13 +162,12 @@ export default function StudentManagementPanel({
                                 <TableCell align="center">성별</TableCell>
                                 <TableCell align="center">상태</TableCell>
                                 <TableCell align="center">출석 그룹(52주)</TableCell>
-                                <TableCell align="center">관리</TableCell>
                             </TableRow>
                         </TableHead>
                         <TableBody>
                             {students.length === 0 ? (
                                 <TableRow>
-                                    <TableCell colSpan={7} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                                    <TableCell colSpan={6} align="center" sx={{ py: 5, color: 'text.secondary' }}>
                                         학생이 없습니다.
                                     </TableCell>
                                 </TableRow>
@@ -177,22 +176,7 @@ export default function StudentManagementPanel({
                                     <TableRow key={student.id} hover sx={{ opacity: isActiveStatus(student.status) ? 1 : 0.5 }}>
                                         {hasGrades && <TableCell>{student.gradeLabel || '-'}</TableCell>}
                                         <TableCell>{student.classLabel ?? '-'}</TableCell>
-                                        <TableCell sx={{ fontWeight: 600 }}>
-                                            {student.name}
-                                            {student.needsRegistration && (
-                                                <Tooltip title="ch2ch 교적 명단에 없음 — 교적 등록이 필요합니다">
-                                                    <Chip label="교적 등록 필요" size="small" color="warning" sx={{ ml: 1 }} />
-                                                </Tooltip>
-                                            )}
-                                        </TableCell>
-                                        <TableCell align="center">{student.gender === 'M' ? '남' : '여'}</TableCell>
-                                        <TableCell align="center">
-                                            <Chip label={student.status} size="small" color={STATUS_COLOR[student.status] ?? 'default'} variant="outlined" />
-                                        </TableCell>
-                                        <TableCell align="center">
-                                            <AttendanceGroupChip summary={groups.byStudent.get(student.id)} />
-                                        </TableCell>
-                                        <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
+                                        <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
                                             <Tooltip title="수정·부서 이동">
                                                 <IconButton
                                                     size="small"
@@ -206,11 +190,24 @@ export default function StudentManagementPanel({
                                             </Tooltip>
                                             {isActiveStatus(student.status) && (
                                                 <Tooltip title="전학 처리">
-                                                    <IconButton size="small" color="error" onClick={() => setConfirmDeactivate(student)}>
+                                                    <IconButton size="small" color="error" onClick={() => setConfirmDeactivate(student)} sx={{ mr: 1 }}>
                                                         <PersonOffIcon fontSize="small" />
                                                     </IconButton>
                                                 </Tooltip>
                                             )}
+                                            {student.name}
+                                            {student.needsRegistration && (
+                                                <Tooltip title="ch2ch 교적 명단에 없음 — 교적 등록이 필요합니다">
+                                                    <Chip label="교적 등록 필요" size="small" color="warning" sx={{ ml: 1 }} />
+                                                </Tooltip>
+                                            )}
+                                        </TableCell>
+                                        <TableCell align="center">{student.gender === 'M' ? '남' : '여'}</TableCell>
+                                        <TableCell align="center">
+                                            <Chip label={student.status} size="small" color={STATUS_COLOR[student.status] ?? 'default'} variant="outlined" />
+                                        </TableCell>
+                                        <TableCell align="center">
+                                            <AttendanceGroupChip summary={groups.byStudent.get(student.id)} />
                                         </TableCell>
                                     </TableRow>
                                 ))

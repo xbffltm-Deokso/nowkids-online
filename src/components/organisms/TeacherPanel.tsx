@@ -186,25 +186,15 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
                             <TableCell>연락처</TableCell>
                             <TableCell>올해 출석률</TableCell>
                             <TableCell>상태</TableCell>
-                            <TableCell align="right">관리</TableCell>
                         </TableRow>
                     </TableHead>
                     <TableBody>
                         {list.map((t) => (
                             <TableRow key={t.id}>
-                                <TableCell>{t.name}</TableCell>
-                                <TableCell>{t.role ?? '-'}</TableCell>
-                                <TableCell>{className(t.classId)}</TableCell>
-                                <TableCell>{t.phone ?? '-'}</TableCell>
-                                <TableCell>
-                                    {t.attendanceRate !== null ? `${t.attendanceRate}% (${t.presentWeeks}/${t.totalWeeks})` : '-'}
-                                </TableCell>
-                                <TableCell>
-                                    <Chip size="small" color={t.active ? 'success' : 'default'} label={t.active ? '활동' : '비활동'} />
-                                </TableCell>
-                                <TableCell align="right">
+                                <TableCell sx={{ whiteSpace: 'nowrap' }}>
                                     <IconButton
                                         size="small"
+                                        title="수정"
                                         onClick={() =>
                                             setForm({
                                                 id: t.id,
@@ -218,15 +208,25 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
                                     >
                                         <EditIcon fontSize="small" />
                                     </IconButton>
-                                    <IconButton size="small" color="error" onClick={() => handleDelete(t.id)}>
+                                    <IconButton size="small" color="error" title="삭제" onClick={() => handleDelete(t.id)} sx={{ mr: 1 }}>
                                         <DeleteIcon fontSize="small" />
                                     </IconButton>
+                                    {t.name}
+                                </TableCell>
+                                <TableCell>{t.role ?? '-'}</TableCell>
+                                <TableCell>{className(t.classId)}</TableCell>
+                                <TableCell>{t.phone ?? '-'}</TableCell>
+                                <TableCell>
+                                    {t.attendanceRate !== null ? `${t.attendanceRate}% (${t.presentWeeks}/${t.totalWeeks})` : '-'}
+                                </TableCell>
+                                <TableCell>
+                                    <Chip size="small" color={t.active ? 'success' : 'default'} label={t.active ? '활동' : '비활동'} />
                                 </TableCell>
                             </TableRow>
                         ))}
                         {list.length === 0 && (
                             <TableRow>
-                                <TableCell colSpan={7}>
+                                <TableCell colSpan={6}>
                                     <TypographyAtom variant="body2" color="text.secondary">
                                         등록된 교사가 없습니다.
                                     </TypographyAtom>
