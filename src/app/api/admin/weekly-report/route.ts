@@ -11,6 +11,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // GET /api/admin/weekly-report?date=YYYY-MM-DD — 전 부서 주일보고 현황 및 집계
 export const GET = withErrorHandling(async (req: NextRequest) => {
+    await requireAdmin(req);
     const date = req.nextUrl.searchParams.get('date') ?? '';
     if (!DATE_RE.test(date)) badRequest('날짜 형식은 YYYY-MM-DD여야 합니다.');
     const data = await buildAllWeeklyReports(date);

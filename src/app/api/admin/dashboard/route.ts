@@ -1,3 +1,4 @@
+import { requireAdmin } from '@/lib/admin-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { and, asc, eq, gte, isNull } from 'drizzle-orm';
 import { db } from '@/lib/db';
@@ -15,6 +16,7 @@ function daysAgo(date: string, days: number): string {
 
 // GET /api/admin/dashboard?date=YYYY-MM-DD — 교육1부 전체 대시보드 및 주일 미입력 반 현황
 export const GET = withErrorHandling(async (req: NextRequest) => {
+    await requireAdmin(req);
     const date = req.nextUrl.searchParams.get('date') ?? '';
     if (!DATE_RE.test(date)) badRequest('날짜 형식은 YYYY-MM-DD여야 합니다.');
 

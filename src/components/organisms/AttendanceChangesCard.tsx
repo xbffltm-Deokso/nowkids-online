@@ -14,7 +14,7 @@ import TableRow from '@mui/material/TableRow';
 import Collapse from '@mui/material/Collapse';
 import TypographyAtom from '@/components/atoms/TypographyAtom';
 import PasswordDialog from '@/components/molecules/PasswordDialog';
-import { useAdminPassword } from '@/hooks/useAdminPassword';
+import { adminHeaders, useAdminPassword } from '@/hooks/useAdminPassword';
 
 interface ChangeRow {
     id: number;
@@ -40,10 +40,21 @@ export default function AttendanceChangesCard({ departmentId, onReverted }: { de
     const [error, setError] = useState<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
 
-    const load = useCallback(async () => {
-        const res = await fetch(`/api/admin/attendance-changes?departmentId=${departmentId}`);
-        if (res.ok) setRows(await res.json());
-    }, [departmentId]);
+    const load = useCallback(
+        () =>
+            withPassword(
+                async (password) => {
+                    const res = await fetch(`/api/admin/attendance-changes?departmentId=${departmentId}`, {
+                        headers: adminHeaders(password),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data?.error || '변경 기록 불러오기 실패');
+                    setRows(data);
+                },
+                (err) => setError(err.message)
+            ),
+        [departmentId, withPassword]
+    );
 
     useEffect(() => {
         if (open) load();
@@ -86,10 +97,20 @@ export default function AttendanceChangesCard({ departmentId, onReverted }: { de
 
             <Collapse in={open}>
                 <Stack spacing={1.5} sx={{ mt: 2 }}>
-                    {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-                    {message && <Alert severity="success" onClose={() => setMessage(null)}>{message}</Alert>}
+                    {error && (
+                        <Alert severity="error" onClose={() => setError(null)}>
+                            {error}
+                        </Alert>
+                    )}
+                    {message && (
+                        <Alert severity="success" onClose={() => setMessage(null)}>
+                            {message}
+                        </Alert>
+                    )}
                     {rows.length === 0 ? (
-                        <TypographyAtom variant="body2" color="text.secondary">최근 출석 변경 기록이 없습니다.</TypographyAtom>
+                        <TypographyAtom variant="body2" color="text.secondary">
+                            최근 출석 변경 기록이 없습니다.
+                        </TypographyAtom>
                     ) : (
                         <Table size="small">
                             <TableHead>
@@ -105,9 +126,7 @@ export default function AttendanceChangesCard({ departmentId, onReverted }: { de
                             <TableBody>
                                 {rows.map((r) => (
                                     <TableRow key={r.id}>
-                                        <TableCell sx={{ whiteSpace: 'nowrap' }}>
-                                            {new Date(r.createdAt).toLocaleString('ko-KR')}
-                                        </TableCell>
+                                        <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(r.createdAt).toLocaleString('ko-KR')}</TableCell>
                                         <TableCell>
                                             <Chip size="small" label={r.via === 'link' ? '교사 링크' : '관리자'} variant="outlined" />
                                         </TableCell>

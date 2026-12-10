@@ -17,7 +17,7 @@ import TypographyAtom from '@/components/atoms/TypographyAtom';
 import DateSelector from '@/components/molecules/DateSelector';
 import PasswordDialog from '@/components/molecules/PasswordDialog';
 import ReportSettingsCard from '@/components/organisms/ReportSettingsCard';
-import { useAdminPassword } from '@/hooks/useAdminPassword';
+import { adminHeaders, useAdminPassword } from '@/hooks/useAdminPassword';
 import { getSundayOfCurrentWeek } from '@/utils/dateUtils';
 import type { DepartmentWeeklyReportData } from '@/lib/weekly-report';
 
@@ -40,32 +40,44 @@ export default function WeeklyReportPanel() {
     const [date, setDate] = useState(getSundayOfCurrentWeek());
     const [data, setData] = useState<OverviewResponse | null>(null);
     const [selectedId, setSelectedId] = useState('');
-    const [form, setForm] = useState({ offering: '', worshipTopic: '', thisWeekActivity: '', nextWeekActivity: '', notes: '' });
+    const [form, setForm] = useState({
+        offering: '',
+        worshipTopic: '',
+        thisWeekActivity: '',
+        nextWeekActivity: '',
+        notes: '',
+    });
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [writingSheet, setWritingSheet] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
 
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const res = await fetch(`/api/admin/weekly-report?date=${date}`);
-            const json = await res.json();
-            if (!res.ok) throw new Error(json?.error || '주일보고 불러오기 실패');
-            setData(json);
-            setSelectedId((prev) =>
-                json.departments.some((d: DepartmentWeeklyReportData) => d.departmentId === prev)
-                    ? prev
-                    : (json.departments[0]?.departmentId ?? '')
-            );
-        } catch (err) {
-            setError((err as Error).message);
-        } finally {
-            setLoading(false);
-        }
-    }, [date]);
+    const load = useCallback(
+        () =>
+            withPassword(
+                async (password) => {
+                    setLoading(true);
+                    try {
+                        const res = await fetch(`/api/admin/weekly-report?date=${date}`, {
+                            headers: adminHeaders(password),
+                        });
+                        const json = await res.json();
+                        if (!res.ok) throw new Error(json?.error || '주일보고 불러오기 실패');
+                        setData(json);
+                        setSelectedId((prev) =>
+                            json.departments.some((d: DepartmentWeeklyReportData) => d.departmentId === prev)
+                                ? prev
+                                : (json.departments[0]?.departmentId ?? '')
+                        );
+                    } finally {
+                        setLoading(false);
+                    }
+                },
+                (err) => setError(err.message)
+            ),
+        [date, withPassword]
+    );
 
     useEffect(() => {
         load();
@@ -154,7 +166,9 @@ export default function WeeklyReportPanel() {
 
             <Paper sx={{ p: 2.5 }}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
-                    <TypographyAtom variant="h6" fontWeight={700}>주일보고</TypographyAtom>
+                    <TypographyAtom variant="h6" fontWeight={700}>
+                        주일보고
+                    </TypographyAtom>
                     <DateSelector date={date} onDateChange={setDate} />
                 </Stack>
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 2 }}>
@@ -170,8 +184,16 @@ export default function WeeklyReportPanel() {
                 </Stack>
             </Paper>
 
-            {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
-            {message && <Alert severity="success" onClose={() => setMessage(null)}>{message}</Alert>}
+            {error && (
+                <Alert severity="error" onClose={() => setError(null)}>
+                    {error}
+                </Alert>
+            )}
+            {message && (
+                <Alert severity="success" onClose={() => setMessage(null)}>
+                    {message}
+                </Alert>
+            )}
             {loading && <CircularProgress size={24} />}
 
             {current && (
@@ -206,13 +228,21 @@ export default function WeeklyReportPanel() {
                             <Alert severity="info">
                                 학생 재적 <b>{current.studentEnrolled}명</b> · 출석 <b>{current.studentPresent}명</b> (새친구{' '}
                                 <b>{current.newFriendPresent}명</b>) · 올해 평균 <b>{current.avgAttendance}명</b> · 최대{' '}
-                                <b>{current.maxAttendance}명</b> | 교사 <b>{current.teacherPresent}/{current.teacherEnrolled}명</b>
+                                <b>{current.maxAttendance}명</b> | 교사{' '}
+                                <b>
+                                    {current.teacherPresent}/{current.teacherEnrolled}명
+                                </b>
                                 {current.absentTeachers.length > 0 &&
                                     ` (결석: ${current.absentTeachers.map((t) => `${t.name}${t.reason ? `-${t.reason}` : ''}`).join(', ')})`}
                             </Alert>
                             <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                                 {current.ageRows.map((ar) => (
-                                    <Chip key={ar.ageLabel} size="small" variant="outlined" label={`${ar.ageLabel}: ${ar.present}/${ar.enrolled}`} />
+                                    <Chip
+                                        key={ar.ageLabel}
+                                        size="small"
+                                        variant="outlined"
+                                        label={`${ar.ageLabel}: ${ar.present}/${ar.enrolled}`}
+                                    />
                                 ))}
                             </Stack>
                         </Stack>
@@ -288,10 +318,17 @@ export default function WeeklyReportPanel() {
                         </TableHead>
                         <TableBody>
                             {data.departments.map((d) => (
-                                <TableRow key={d.departmentId} hover onClick={() => setSelectedId(d.departmentId)} sx={{ cursor: 'pointer' }}>
+                                <TableRow
+                                    key={d.departmentId}
+                                    hover
+                                    onClick={() => setSelectedId(d.departmentId)}
+                                    sx={{ cursor: 'pointer' }}
+                                >
                                     <TableCell>{d.departmentName}</TableCell>
                                     <TableCell align="right">
-                                        {d.kind === 'school' ? `${d.studentPresent}/${d.studentEnrolled}${d.newFriendPresent > 0 ? ` (+${d.newFriendPresent})` : ''}` : '-'}
+                                        {d.kind === 'school'
+                                            ? `${d.studentPresent}/${d.studentEnrolled}${d.newFriendPresent > 0 ? ` (+${d.newFriendPresent})` : ''}`
+                                            : '-'}
                                     </TableCell>
                                     <TableCell align="right">
                                         {d.kind === 'school' ? `${d.teacherPresent}/${d.teacherEnrolled}` : '-'}
@@ -309,14 +346,22 @@ export default function WeeklyReportPanel() {
                                 </TableRow>
                             ))}
                             <TableRow sx={{ bgcolor: 'action.hover' }}>
-                                <TableCell><b>총합</b></TableCell>
-                                <TableCell align="right">
-                                    <b>{data.totals.studentPresent}/{data.totals.studentEnrolled}</b>
+                                <TableCell>
+                                    <b>총합</b>
                                 </TableCell>
                                 <TableCell align="right">
-                                    <b>{data.totals.teacherPresent}/{data.totals.teacherEnrolled}</b>
+                                    <b>
+                                        {data.totals.studentPresent}/{data.totals.studentEnrolled}
+                                    </b>
                                 </TableCell>
-                                <TableCell align="right"><b>{data.totals.offering.toLocaleString()}원</b></TableCell>
+                                <TableCell align="right">
+                                    <b>
+                                        {data.totals.teacherPresent}/{data.totals.teacherEnrolled}
+                                    </b>
+                                </TableCell>
+                                <TableCell align="right">
+                                    <b>{data.totals.offering.toLocaleString()}원</b>
+                                </TableCell>
                                 <TableCell />
                             </TableRow>
                         </TableBody>

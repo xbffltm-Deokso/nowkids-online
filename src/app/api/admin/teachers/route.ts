@@ -9,6 +9,7 @@ import { koreaYear } from '@/lib/promotion';
 
 // GET /api/admin/teachers?departmentId=... — 부서별 교사 명단 + 올해 출석률
 export const GET = withErrorHandling(async (req: NextRequest) => {
+    await requireAdmin(req);
     const departmentId = req.nextUrl.searchParams.get('departmentId') ?? '';
     if (!UUID_RE.test(departmentId)) badRequest('부서를 선택해 주세요.');
 

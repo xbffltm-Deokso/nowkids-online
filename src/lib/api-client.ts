@@ -135,8 +135,8 @@ export async function downloadPromotionDb(
 }
 
 // 부서 기반 진급 미리보기
-export function fetchPromotionPreview(): Promise<PromotionPreview> {
-    return request('/api/admin/promote');
+export function fetchPromotionPreview(adminPassword: string): Promise<PromotionPreview> {
+    return request('/api/admin/promote', { headers: adminHeaders(adminPassword) });
 }
 
 // 학년 진급 처리 (한 해에 한 번)

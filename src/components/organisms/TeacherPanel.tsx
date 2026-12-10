@@ -19,10 +19,17 @@ import EditIcon from '@mui/icons-material/Edit';
 import TypographyAtom from '@/components/atoms/TypographyAtom';
 import PasswordDialog from '@/components/molecules/PasswordDialog';
 import TeacherAttendanceCard from '@/components/organisms/TeacherAttendanceCard';
-import { useAdminPassword } from '@/hooks/useAdminPassword';
+import { adminHeaders, useAdminPassword } from '@/hooks/useAdminPassword';
 import { DepartmentDetail, TeacherInfo } from '@/types';
 
-const EMPTY = { id: '', name: '', classId: '', role: '', phone: '', active: true };
+const EMPTY = {
+    id: '',
+    name: '',
+    classId: '',
+    role: '',
+    phone: '',
+    active: true,
+};
 
 export default function TeacherPanel({ department }: { department: DepartmentDetail }) {
     const { withPassword, dialogProps } = useAdminPassword();
@@ -32,17 +39,22 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
     const [version, setVersion] = useState(0);
     const [error, setError] = useState<string | null>(null);
 
-    const load = useCallback(async () => {
-        try {
-            const res = await fetch(`/api/admin/teachers?departmentId=${department.id}`);
-            const data = await res.json();
-            if (!res.ok) throw new Error(data?.error || '교사 명단 불러오기 실패');
-            setList(data.teachers ?? []);
-            setRecordedWeeks(data.recordedWeeks ?? 0);
-        } catch (err) {
-            setError((err as Error).message);
-        }
-    }, [department.id]);
+    const load = useCallback(
+        () =>
+            withPassword(
+                async (password) => {
+                    const res = await fetch(`/api/admin/teachers?departmentId=${department.id}`, {
+                        headers: adminHeaders(password),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data?.error || '교사 명단 불러오기 실패');
+                    setList(data.teachers ?? []);
+                    setRecordedWeeks(data.recordedWeeks ?? 0);
+                },
+                (err) => setError(err.message)
+            ),
+        [department.id, withPassword]
+    );
 
     useEffect(() => {
         setForm(EMPTY);
@@ -111,13 +123,31 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
                     교사 명단 ({department.name})
                 </TypographyAtom>
                 <TypographyAtom variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                    교적 명단 동기화 시 교사 행이 자동으로 반영되며, 아래에서 직접 추가·수정할 수도 있습니다. (올해 교사 출결 기록 {recordedWeeks}주)
+                    교적 명단 동기화 시 교사 행이 자동으로 반영되며, 아래에서 직접 추가·수정할 수도 있습니다. (올해 교사 출결 기록{' '}
+                    {recordedWeeks}주)
                 </TypographyAtom>
-                {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+                {error && (
+                    <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
+                        {error}
+                    </Alert>
+                )}
 
                 <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap alignItems="center" sx={{ mb: 2 }}>
-                    <TextField size="small" label="이름" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} sx={{ width: 120 }} />
-                    <TextField size="small" label="역할" placeholder="담임/부장 등" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })} sx={{ width: 130 }} />
+                    <TextField
+                        size="small"
+                        label="이름"
+                        value={form.name}
+                        onChange={(e) => setForm({ ...form, name: e.target.value })}
+                        sx={{ width: 120 }}
+                    />
+                    <TextField
+                        size="small"
+                        label="역할"
+                        placeholder="담임/부장 등"
+                        value={form.role}
+                        onChange={(e) => setForm({ ...form, role: e.target.value })}
+                        sx={{ width: 130 }}
+                    />
                     <TextField
                         select
                         size="small"
@@ -128,11 +158,22 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
                     >
                         <MenuItem value="">없음</MenuItem>
                         {department.classes.map((c) => (
-                            <MenuItem key={c.id} value={c.id}>{c.name}</MenuItem>
+                            <MenuItem key={c.id} value={c.id}>
+                                {c.name}
+                            </MenuItem>
                         ))}
                     </TextField>
-                    <TextField size="small" label="연락처" placeholder="010-0000-0000" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} sx={{ width: 150 }} />
-                    <Button variant="contained" onClick={handleSave}>{form.id ? '수정 저장' : '교사 추가'}</Button>
+                    <TextField
+                        size="small"
+                        label="연락처"
+                        placeholder="010-0000-0000"
+                        value={form.phone}
+                        onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                        sx={{ width: 150 }}
+                    />
+                    <Button variant="contained" onClick={handleSave}>
+                        {form.id ? '수정 저장' : '교사 추가'}
+                    </Button>
                     {form.id && <Button onClick={() => setForm(EMPTY)}>취소</Button>}
                 </Stack>
 
@@ -186,7 +227,9 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
                         {list.length === 0 && (
                             <TableRow>
                                 <TableCell colSpan={7}>
-                                    <TypographyAtom variant="body2" color="text.secondary">등록된 교사가 없습니다.</TypographyAtom>
+                                    <TypographyAtom variant="body2" color="text.secondary">
+                                        등록된 교사가 없습니다.
+                                    </TypographyAtom>
                                 </TableCell>
                             </TableRow>
                         )}

@@ -34,22 +34,25 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
     const [result, setResult] = useState<PromoteResult | null>(null);
     const [error, setError] = useState<string | null>(null);
 
-    const openPreview = async () => {
+    const openPreview = () => {
         setError(null);
-        setLoading(true);
-        try {
-            const data = await fetchPromotionPreview();
-            const init: Record<string, string> = {};
-            for (const c of data.ungradedCandidates) {
-                init[c.studentId] = c.suggested ? (c.defaultToDepartmentId ?? '__graduate__') : '';
-            }
-            setOverrides(init);
-            setPreview(data);
-        } catch (err) {
-            setError(`진급 미리보기를 불러오지 못했습니다: ${(err as Error).message}`);
-        } finally {
-            setLoading(false);
-        }
+        withPassword(
+            async (password) => {
+                setLoading(true);
+                try {
+                    const data = await fetchPromotionPreview(password);
+                    const init: Record<string, string> = {};
+                    for (const c of data.ungradedCandidates) {
+                        init[c.studentId] = c.suggested ? (c.defaultToDepartmentId ?? '__graduate__') : '';
+                    }
+                    setOverrides(init);
+                    setPreview(data);
+                } finally {
+                    setLoading(false);
+                }
+            },
+            (err) => setError(`진급 미리보기를 불러오지 못했습니다: ${err.message}`)
+        );
     };
 
     const handleExecute = () => {
@@ -57,9 +60,7 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
         const overrideList = Object.entries(overrides)
             .filter(([, target]) => Boolean(target))
             .map(([studentId, target]) =>
-                target === '__graduate__'
-                    ? { studentId, toDepartmentId: null, graduate: true }
-                    : { studentId, toDepartmentId: target }
+                target === '__graduate__' ? { studentId, toDepartmentId: null, graduate: true } : { studentId, toDepartmentId: target }
             );
         setPreview(null);
         withPassword(
@@ -85,9 +86,7 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
                 <DialogContent>
                     {preview && (
                         <Stack spacing={2} sx={{ mt: 1 }}>
-                            {preview.alreadyPromoted && (
-                                <Alert severity="error">{preview.year}년에는 이미 진급 처리를 완료했습니다.</Alert>
-                            )}
+                            {preview.alreadyPromoted && <Alert severity="error">{preview.year}년에는 이미 진급 처리를 완료했습니다.</Alert>}
                             {preview.gradedGroups.length === 0 ? (
                                 <TypographyAtom variant="body2" color="text.secondary">
                                     학년이 설정된 부서의 진급 대상자가 없습니다.
@@ -104,12 +103,17 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
                                     <TableBody>
                                         {preview.gradedGroups.map((g) => (
                                             <TableRow key={g.fromGradeId}>
-                                                <TableCell>{g.fromDepartmentName} {g.fromGradeName}</TableCell>
+                                                <TableCell>
+                                                    {g.fromDepartmentName} {g.fromGradeName}
+                                                </TableCell>
                                                 <TableCell>
                                                     {g.action === 'graduate' ? (
                                                         <Chip size="small" color="warning" label="졸업·진급 (목록 제외)" />
                                                     ) : (
-                                                        <b>{g.toDepartmentName}{g.toGradeName ? ` ${g.toGradeName}` : ''}</b>
+                                                        <b>
+                                                            {g.toDepartmentName}
+                                                            {g.toGradeName ? ` ${g.toGradeName}` : ''}
+                                                        </b>
                                                     )}
                                                 </TableCell>
                                                 <TableCell align="right">{g.count}명</TableCell>
@@ -138,8 +142,7 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
                                                 <TableRow key={c.studentId}>
                                                     <TableCell>{c.departmentName}</TableCell>
                                                     <TableCell>
-                                                        {c.name}{' '}
-                                                        {c.suggested && <Chip size="small" color="info" label="권장" />}
+                                                        {c.name} {c.suggested && <Chip size="small" color="info" label="권장" />}
                                                     </TableCell>
                                                     <TableCell>{c.age !== null ? `${c.age}세` : '미상'}</TableCell>
                                                     <TableCell>
@@ -148,7 +151,10 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
                                                             size="small"
                                                             value={overrides[c.studentId] ?? ''}
                                                             onChange={(e) =>
-                                                                setOverrides((prev) => ({ ...prev, [c.studentId]: e.target.value }))
+                                                                setOverrides((prev) => ({
+                                                                    ...prev,
+                                                                    [c.studentId]: e.target.value,
+                                                                }))
                                                             }
                                                             sx={{ minWidth: 160 }}
                                                         >
@@ -156,7 +162,9 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
                                                             {preview.departments
                                                                 .filter((d) => d.id !== c.departmentId)
                                                                 .map((d) => (
-                                                                    <MenuItem key={d.id} value={d.id}>{d.name}로 이동</MenuItem>
+                                                                    <MenuItem key={d.id} value={d.id}>
+                                                                        {d.name}로 이동
+                                                                    </MenuItem>
                                                                 ))}
                                                             <MenuItem value="__graduate__">졸업·진급</MenuItem>
                                                         </TextField>
@@ -169,20 +177,15 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
                             )}
 
                             <Alert severity="warning">
-                                한 해에 한 번만 실행할 수 있습니다. 진급 시 반은 미배정으로 초기화되며 출석 기록과 이동 이력은
-                                그대로 보존됩니다. 먼저 위에서 진급자 DB를 추출해 두세요.
+                                한 해에 한 번만 실행할 수 있습니다. 진급 시 반은 미배정으로 초기화되며 출석 기록과 이동 이력은 그대로
+                                보존됩니다. 먼저 위에서 진급자 DB를 추출해 두세요.
                             </Alert>
                         </Stack>
                     )}
                 </DialogContent>
                 <DialogActions>
                     <Button onClick={() => setPreview(null)}>취소</Button>
-                    <Button
-                        variant="contained"
-                        color="warning"
-                        onClick={handleExecute}
-                        disabled={Boolean(preview?.alreadyPromoted)}
-                    >
+                    <Button variant="contained" color="warning" onClick={handleExecute} disabled={Boolean(preview?.alreadyPromoted)}>
                         진급 실행
                     </Button>
                 </DialogActions>
@@ -192,10 +195,14 @@ export default function PromotionSection({ onPromoted }: { onPromoted?: () => vo
                 연말 진급 처리
             </TypographyAtom>
             <TypographyAtom variant="body2" color="text.secondary" gutterBottom>
-                부서 설정(학년 순서·다음 부서)에 따라 전 부서를 한 번에 진급시킵니다. 학년이 없는 통합 부서는 생년월일 기준으로
-                대상자를 확인해 개별 지정할 수 있습니다.
+                부서 설정(학년 순서·다음 부서)에 따라 전 부서를 한 번에 진급시킵니다. 학년이 없는 통합 부서는 생년월일 기준으로 대상자를
+                확인해 개별 지정할 수 있습니다.
             </TypographyAtom>
-            {error && <Alert severity="error" sx={{ my: 1 }} onClose={() => setError(null)}>{error}</Alert>}
+            {error && (
+                <Alert severity="error" sx={{ my: 1 }} onClose={() => setError(null)}>
+                    {error}
+                </Alert>
+            )}
             <Button
                 variant="outlined"
                 color="warning"

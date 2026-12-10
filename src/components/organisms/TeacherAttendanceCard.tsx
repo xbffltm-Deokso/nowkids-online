@@ -17,7 +17,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import TypographyAtom from '@/components/atoms/TypographyAtom';
 import DateSelector from '@/components/molecules/DateSelector';
 import PasswordDialog from '@/components/molecules/PasswordDialog';
-import { useAdminPassword } from '@/hooks/useAdminPassword';
+import { adminHeaders, useAdminPassword } from '@/hooks/useAdminPassword';
 import { DepartmentDetail, TeacherAttendanceItem } from '@/types';
 import { getSundayOfCurrentWeek } from '@/utils/dateUtils';
 
@@ -37,21 +37,28 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
 
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const res = await fetch(`/api/admin/teacher-attendance?departmentId=${department.id}&date=${date}`);
-            const data = await res.json();
-            if (!res.ok) throw new Error(data?.error || '불러오기 실패');
-            setItems(data.items ?? []);
-            setRecorded(Boolean(data.recorded));
-        } catch (err) {
-            setError((err as Error).message);
-        } finally {
-            setLoading(false);
-        }
-    }, [department.id, date]);
+    const load = useCallback(
+        () =>
+            withPassword(
+                async (password) => {
+                    setLoading(true);
+                    setError(null);
+                    try {
+                        const res = await fetch(`/api/admin/teacher-attendance?departmentId=${department.id}&date=${date}`, {
+                            headers: adminHeaders(password),
+                        });
+                        const data = await res.json();
+                        if (!res.ok) throw new Error(data?.error || '불러오기 실패');
+                        setItems(data.items ?? []);
+                        setRecorded(Boolean(data.recorded));
+                    } finally {
+                        setLoading(false);
+                    }
+                },
+                (err) => setError(err.message)
+            ),
+        [department.id, date, withPassword]
+    );
 
     useEffect(() => {
         load();
@@ -61,7 +68,11 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
         setItems((prev) =>
             prev.map((it) =>
                 it.teacherId === teacherId
-                    ? { ...it, present: !it.present, reason: !it.present ? '' : it.reason }
+                    ? {
+                          ...it,
+                          present: !it.present,
+                          reason: !it.present ? '' : it.reason,
+                      }
                     : it
             )
         );
@@ -108,7 +119,9 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
             <PasswordDialog {...dialogProps} title="관리자 비밀번호" message="교사 출결을 저장합니다." />
             <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>
                 <Stack direction="row" spacing={1} alignItems="center">
-                    <TypographyAtom variant="h6" fontWeight={700}>주별 교사 출결</TypographyAtom>
+                    <TypographyAtom variant="h6" fontWeight={700}>
+                        주별 교사 출결
+                    </TypographyAtom>
                     <Chip size="small" color={recorded ? 'success' : 'default'} label={recorded ? '저장됨' : '미저장 (기본 전원 출석)'} />
                 </Stack>
                 <Stack direction="row" spacing={1.5} alignItems="center">
@@ -120,17 +133,27 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
             </Stack>
 
             <TypographyAtom variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                기본값은 전원 출석입니다. 결석한 교사만 체크하고 사유(예: 출산, 간호, 병결)를 입력해 주세요. · 재적{' '}
-                <b>{items.length}명</b> / 출석 <b>{presentCount}명</b> / 결석 <b>{absentCount}명</b>
+                기본값은 전원 출석입니다. 결석한 교사만 체크하고 사유(예: 출산, 간호, 병결)를 입력해 주세요. · 재적 <b>{items.length}명</b>{' '}
+                / 출석 <b>{presentCount}명</b> / 결석 <b>{absentCount}명</b>
             </TypographyAtom>
 
-            {error && <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError(null)}>{error}</Alert>}
-            {message && <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setMessage(null)}>{message}</Alert>}
+            {error && (
+                <Alert severity="error" sx={{ mb: 1.5 }} onClose={() => setError(null)}>
+                    {error}
+                </Alert>
+            )}
+            {message && (
+                <Alert severity="success" sx={{ mb: 1.5 }} onClose={() => setMessage(null)}>
+                    {message}
+                </Alert>
+            )}
 
             {loading ? (
                 <CircularProgress size={24} />
             ) : items.length === 0 ? (
-                <TypographyAtom variant="body2" color="text.secondary">등록된 활동 교사가 없습니다.</TypographyAtom>
+                <TypographyAtom variant="body2" color="text.secondary">
+                    등록된 활동 교사가 없습니다.
+                </TypographyAtom>
             ) : (
                 <Table size="small">
                     <TableHead>

@@ -1,5 +1,7 @@
 'use client';
 
+import { adminHeaders, useAdminPassword } from '@/hooks/useAdminPassword';
+import PasswordDialog from '@/components/molecules/PasswordDialog';
 import { useCallback, useEffect, useState } from 'react';
 import Stack from '@mui/material/Stack';
 import Paper from '@mui/material/Paper';
@@ -47,25 +49,33 @@ interface DashboardResponse {
 }
 
 export default function OverviewDashboardPanel({ onSelectDepartment }: { onSelectDepartment?: (id: string) => void }) {
+    const { withPassword, dialogProps } = useAdminPassword();
     const [date, setDate] = useState(getSundayOfCurrentWeek());
     const [data, setData] = useState<DashboardResponse | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const load = useCallback(async () => {
-        setLoading(true);
-        setError(null);
-        try {
-            const res = await fetch(`/api/admin/dashboard?date=${date}`);
-            const json = await res.json();
-            if (!res.ok) throw new Error(json?.error || '대시보드 불러오기 실패');
-            setData(json);
-        } catch (err) {
-            setError((err as Error).message);
-        } finally {
-            setLoading(false);
-        }
-    }, [date]);
+    const load = useCallback(
+        () =>
+            withPassword(
+                async (password) => {
+                    setLoading(true);
+                    setError(null);
+                    try {
+                        const res = await fetch(`/api/admin/dashboard?date=${date}`, {
+                            headers: adminHeaders(password),
+                        });
+                        const json = await res.json();
+                        if (!res.ok) throw new Error(json?.error || '대시보드 불러오기 실패');
+                        setData(json);
+                    } finally {
+                        setLoading(false);
+                    }
+                },
+                (err) => setError(err.message)
+            ),
+        [date, withPassword]
+    );
 
     useEffect(() => {
         load();
@@ -73,9 +83,12 @@ export default function OverviewDashboardPanel({ onSelectDepartment }: { onSelec
 
     return (
         <Stack spacing={3}>
+            <PasswordDialog {...dialogProps} title="관리자 비밀번호" message="관리 화면을 엽니다." />
             <Paper sx={{ p: 2.5 }}>
                 <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5}>
-                    <TypographyAtom variant="h6" fontWeight={700}>교육1부 전체 대시보드 · 출석 입력 현황</TypographyAtom>
+                    <TypographyAtom variant="h6" fontWeight={700}>
+                        교육1부 전체 대시보드 · 출석 입력 현황
+                    </TypographyAtom>
                     <DateSelector date={date} onDateChange={setDate} />
                 </Stack>
             </Paper>
@@ -85,9 +98,17 @@ export default function OverviewDashboardPanel({ onSelectDepartment }: { onSelec
 
             {data && (
                 <>
-                    <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 2 }}>
+                    <Box
+                        sx={{
+                            display: 'grid',
+                            gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' },
+                            gap: 2,
+                        }}
+                    >
                         <Paper sx={{ p: 2.5 }}>
-                            <TypographyAtom variant="caption" color="text.secondary">전체 출석 / 재적</TypographyAtom>
+                            <TypographyAtom variant="caption" color="text.secondary">
+                                전체 출석 / 재적
+                            </TypographyAtom>
                             <TypographyAtom variant="h5" fontWeight={700}>
                                 {data.summary.present} / {data.summary.enrolled}명
                             </TypographyAtom>
@@ -97,15 +118,25 @@ export default function OverviewDashboardPanel({ onSelectDepartment }: { onSelec
                             </TypographyAtom>
                         </Paper>
                         <Paper sx={{ p: 2.5 }}>
-                            <TypographyAtom variant="caption" color="text.secondary">출석 입력 완료율</TypographyAtom>
-                            <TypographyAtom variant="h5" fontWeight={700}>{data.summary.completionRate}%</TypographyAtom>
+                            <TypographyAtom variant="caption" color="text.secondary">
+                                출석 입력 완료율
+                            </TypographyAtom>
+                            <TypographyAtom variant="h5" fontWeight={700}>
+                                {data.summary.completionRate}%
+                            </TypographyAtom>
                             <TypographyAtom variant="body2" color="text.secondary">
                                 기록 {data.summary.recorded} / {data.summary.enrolled}명
                             </TypographyAtom>
                         </Paper>
                         <Paper sx={{ p: 2.5 }}>
-                            <TypographyAtom variant="caption" color="text.secondary">미입력 반</TypographyAtom>
-                            <TypographyAtom variant="h5" fontWeight={700} color={data.summary.missingClassesCount > 0 ? 'warning.main' : 'success.main'}>
+                            <TypographyAtom variant="caption" color="text.secondary">
+                                미입력 반
+                            </TypographyAtom>
+                            <TypographyAtom
+                                variant="h5"
+                                fontWeight={700}
+                                color={data.summary.missingClassesCount > 0 ? 'warning.main' : 'success.main'}
+                            >
                                 {data.summary.missingClassesCount}개
                             </TypographyAtom>
                             <TypographyAtom variant="body2" color="text.secondary">
@@ -113,11 +144,15 @@ export default function OverviewDashboardPanel({ onSelectDepartment }: { onSelec
                             </TypographyAtom>
                         </Paper>
                         <Paper sx={{ p: 2.5 }}>
-                            <TypographyAtom variant="caption" color="text.secondary">관심 필요 (3주 연속 미출석)</TypographyAtom>
+                            <TypographyAtom variant="caption" color="text.secondary">
+                                관심 필요 (3주 연속 미출석)
+                            </TypographyAtom>
                             <TypographyAtom variant="h5" fontWeight={700} color="error.main">
                                 {data.summary.careNeeded}명
                             </TypographyAtom>
-                            <TypographyAtom variant="body2" color="text.secondary">부서별 심방·연락 참고</TypographyAtom>
+                            <TypographyAtom variant="body2" color="text.secondary">
+                                부서별 심방·연락 참고
+                            </TypographyAtom>
                         </Paper>
                     </Box>
 
@@ -179,7 +214,9 @@ export default function OverviewDashboardPanel({ onSelectDepartment }: { onSelec
 
                     {data.weeklyTrend.length > 0 && (
                         <Paper sx={{ p: 3 }}>
-                            <TypographyAtom variant="h6" fontWeight={700} gutterBottom>최근 주별 전체 출석 추이</TypographyAtom>
+                            <TypographyAtom variant="h6" fontWeight={700} gutterBottom>
+                                최근 주별 전체 출석 추이
+                            </TypographyAtom>
                             <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
                                 {data.weeklyTrend.map((w) => (
                                     <Chip

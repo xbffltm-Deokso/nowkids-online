@@ -14,7 +14,8 @@ function extractSpreadsheetId(input: string): string {
 }
 
 // GET /api/admin/report-settings — 연도별 시트 설정 + 평균 제외 주일 목록
-export const GET = withErrorHandling(async () => {
+export const GET = withErrorHandling(async (req: NextRequest) => {
+    await requireAdmin(req);
     const [sheets, excluded] = await Promise.all([
         db.select().from(reportSheets).orderBy(desc(reportSheets.year)),
         db.select().from(excludedWeeks).orderBy(desc(excludedWeeks.date)),

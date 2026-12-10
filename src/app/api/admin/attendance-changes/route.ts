@@ -8,6 +8,7 @@ import { UUID_RE } from '@/lib/department-admin';
 
 // GET /api/admin/attendance-changes?departmentId=... — 최근 출석 변경 기록
 export const GET = withErrorHandling(async (req: NextRequest) => {
+    await requireAdmin(req);
     const departmentId = req.nextUrl.searchParams.get('departmentId') ?? '';
     if (departmentId && !UUID_RE.test(departmentId)) badRequest('올바른 부서 ID가 아닙니다.');
 

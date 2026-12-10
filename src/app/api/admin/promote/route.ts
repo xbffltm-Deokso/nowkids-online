@@ -4,7 +4,8 @@ import { clientIp, requireAdmin } from '@/lib/admin-auth';
 import { buildPromotionPreview, executePromotion, type UngradedOverride } from '@/lib/promotion';
 
 // GET /api/admin/promote — 부서 설정 기반 연말 진급 미리보기
-export const GET = withErrorHandling(async () => {
+export const GET = withErrorHandling(async (req: NextRequest) => {
+    await requireAdmin(req);
     const preview = await buildPromotionPreview();
     return NextResponse.json(preview);
 });

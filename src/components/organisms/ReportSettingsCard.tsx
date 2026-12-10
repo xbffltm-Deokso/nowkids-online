@@ -9,7 +9,7 @@ import Chip from '@mui/material/Chip';
 import Alert from '@mui/material/Alert';
 import TypographyAtom from '@/components/atoms/TypographyAtom';
 import PasswordDialog from '@/components/molecules/PasswordDialog';
-import { useAdminPassword } from '@/hooks/useAdminPassword';
+import { adminHeaders, useAdminPassword } from '@/hooks/useAdminPassword';
 
 interface SheetRow {
     year: number;
@@ -32,13 +32,22 @@ export default function ReportSettingsCard({ onChanged }: { onChanged?: () => vo
     const [exReason, setExReason] = useState('');
     const [error, setError] = useState<string | null>(null);
 
-    const load = useCallback(async () => {
-        const res = await fetch('/api/admin/report-settings');
-        if (!res.ok) return;
-        const data = await res.json();
-        setSheets(data.sheets ?? []);
-        setExcluded(data.excludedWeeks ?? []);
-    }, []);
+    const load = useCallback(
+        () =>
+            withPassword(
+                async (password) => {
+                    const res = await fetch('/api/admin/report-settings', {
+                        headers: adminHeaders(password),
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data?.error || '설정 불러오기 실패');
+                    setSheets(data.sheets ?? []);
+                    setExcluded(data.excludedWeeks ?? []);
+                },
+                (err) => setError(err.message)
+            ),
+        [withPassword]
+    );
 
     useEffect(() => {
         load();
@@ -76,7 +85,11 @@ export default function ReportSettingsCard({ onChanged }: { onChanged?: () => vo
                         'Content-Type': 'application/json',
                         'X-Admin-Password': encodeURIComponent(password),
                     },
-                    body: JSON.stringify({ type: 'excluded_week', date: exDate, reason: exReason }),
+                    body: JSON.stringify({
+                        type: 'excluded_week',
+                        date: exDate,
+                        reason: exReason,
+                    }),
                 });
                 const data = await res.json();
                 if (!res.ok) throw new Error(data?.error || '제외 주일 추가 실패');
@@ -111,11 +124,17 @@ export default function ReportSettingsCard({ onChanged }: { onChanged?: () => vo
             <TypographyAtom variant="h6" fontWeight={700} gutterBottom>
                 주일보고서 시트 · 평균 제외 주일 설정
             </TypographyAtom>
-            {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+            {error && (
+                <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
+                    {error}
+                </Alert>
+            )}
 
             <Stack spacing={2.5}>
                 <Stack spacing={1}>
-                    <TypographyAtom variant="subtitle2" fontWeight={700}>연도별 구글 시트</TypographyAtom>
+                    <TypographyAtom variant="subtitle2" fontWeight={700}>
+                        연도별 구글 시트
+                    </TypographyAtom>
                     <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap alignItems="center">
                         <TextField size="small" label="연도" value={year} onChange={(e) => setYear(e.target.value)} sx={{ width: 100 }} />
                         <TextField
@@ -126,7 +145,9 @@ export default function ReportSettingsCard({ onChanged }: { onChanged?: () => vo
                             onChange={(e) => setSheetUrl(e.target.value)}
                             sx={{ flex: 1, minWidth: 260 }}
                         />
-                        <Button variant="outlined" onClick={saveSheet}>시트 등록</Button>
+                        <Button variant="outlined" onClick={saveSheet}>
+                            시트 등록
+                        </Button>
                     </Stack>
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                         {sheets.map((s) => (
@@ -141,24 +162,38 @@ export default function ReportSettingsCard({ onChanged }: { onChanged?: () => vo
                             />
                         ))}
                         {sheets.length === 0 && (
-                            <TypographyAtom variant="caption" color="text.secondary">등록된 시트가 없습니다.</TypographyAtom>
+                            <TypographyAtom variant="caption" color="text.secondary">
+                                등록된 시트가 없습니다.
+                            </TypographyAtom>
                         )}
                     </Stack>
                 </Stack>
 
                 <Stack spacing={1}>
-                    <TypographyAtom variant="subtitle2" fontWeight={700}>평균 출석 제외 주일 (명절 등)</TypographyAtom>
+                    <TypographyAtom variant="subtitle2" fontWeight={700}>
+                        평균 출석 제외 주일 (명절 등)
+                    </TypographyAtom>
                     <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap alignItems="center">
                         <TextField size="small" type="date" value={exDate} onChange={(e) => setExDate(e.target.value)} />
-                        <TextField size="small" label="사유" placeholder="설날, 추석 등" value={exReason} onChange={(e) => setExReason(e.target.value)} />
-                        <Button variant="outlined" onClick={addExcluded}>제외 추가</Button>
+                        <TextField
+                            size="small"
+                            label="사유"
+                            placeholder="설날, 추석 등"
+                            value={exReason}
+                            onChange={(e) => setExReason(e.target.value)}
+                        />
+                        <Button variant="outlined" onClick={addExcluded}>
+                            제외 추가
+                        </Button>
                     </Stack>
                     <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                         {excluded.map((e) => (
                             <Chip key={e.date} size="small" label={`${e.date} (${e.reason})`} onDelete={() => removeExcluded(e.date)} />
                         ))}
                         {excluded.length === 0 && (
-                            <TypographyAtom variant="caption" color="text.secondary">등록된 제외 주일이 없습니다.</TypographyAtom>
+                            <TypographyAtom variant="caption" color="text.secondary">
+                                등록된 제외 주일이 없습니다.
+                            </TypographyAtom>
                         )}
                     </Stack>
                 </Stack>

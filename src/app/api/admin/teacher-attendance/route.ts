@@ -10,6 +10,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 // GET /api/admin/teacher-attendance?departmentId=...&date=YYYY-MM-DD
 export const GET = withErrorHandling(async (req: NextRequest) => {
+    await requireAdmin(req);
     const departmentId = req.nextUrl.searchParams.get('departmentId') ?? '';
     const date = req.nextUrl.searchParams.get('date') ?? '';
     if (!UUID_RE.test(departmentId)) badRequest('부서를 선택해 주세요.');
