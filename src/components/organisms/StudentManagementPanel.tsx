@@ -30,10 +30,13 @@ import Dialog from '@mui/material/Dialog';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogContent from '@mui/material/DialogContent';
 import DialogActions from '@mui/material/DialogActions';
+import MenuItem from '@mui/material/MenuItem';
 import AttendanceGroupChip from '@/components/atoms/AttendanceGroupChip';
 import DepartmentScopeSelect from '@/components/molecules/DepartmentScopeSelect';
+import PasswordDialog from '@/components/molecules/PasswordDialog';
 import StudentFormDialog from '@/components/molecules/StudentFormDialog';
 import ClassSheetDialog from '@/components/organisms/ClassSheetDialog';
+import { adminHeaders, useAdminPassword } from '@/hooks/useAdminPassword';
 import { useAttendanceGroups } from '@/hooks/useAttendanceGroups';
 import { useStudentManagement, StudentInput } from '@/hooks/useStudentManagement';
 import { isActiveStatus } from '@/utils/studentStatus';
@@ -79,6 +82,64 @@ export default function StudentManagementPanel({
             (s) => (showInactive || isActiveStatus(s.status)) && (!term || s.name.replace(/\s+/g, '').includes(term))
         );
     }, [rawStudents, showInactive, search]);
+
+    // 반 드롭다운으로 바꾼 반 (학생 id → 반 id, 빈 문자열은 미배정). 저장 전까지 화면에만 둠
+    const [pendingClass, setPendingClass] = useState<Map<string, string>>(new Map());
+    const [savingClasses, setSavingClasses] = useState(false);
+    const [classError, setClassError] = useState<string | null>(null);
+    const [classNotice, setClassNotice] = useState<string | null>(null);
+    const { withPassword, dialogProps } = useAdminPassword();
+
+    const gradeNameById = useMemo(() => new Map(department.grades.map((g) => [g.id, g.name])), [department.grades]);
+    // 학년이 있는 부서는 반 이름 앞에 학년이 붙어 있음(예: "4.믿음 1반") → 그 학년의 반만 보여 주고 학년은 떼서 표시
+    const classOptionsFor = (student: Student) => {
+        const gradeName = student.gradeId ? gradeNameById.get(student.gradeId) : undefined;
+        const prefix = gradeName ? `${gradeName} ` : '';
+        const own = prefix ? department.classes.filter((c) => c.name.startsWith(prefix)) : [];
+        const list = own.length > 0 ? own : department.classes;
+        return list.map((c) => ({ id: c.id, label: own.length > 0 ? c.name.slice(prefix.length) : c.name }));
+    };
+
+    const changeClass = (student: Student, value: string) => {
+        setClassNotice(null);
+        setPendingClass((prev) => {
+            const next = new Map(prev);
+            if (value === (student.classId ?? '')) next.delete(student.id);
+            else next.set(student.id, value);
+            return next;
+        });
+    };
+
+    const saveClasses = () => {
+        if (pendingClass.size === 0) return;
+        setClassError(null);
+        setSavingClasses(true);
+        withPassword(
+            async (password) => {
+                try {
+                    const res = await fetch(`/api/admin/departments/${department.id}/class-assign`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json', ...adminHeaders(password) },
+                        body: JSON.stringify({
+                            changes: [...pendingClass].map(([studentId, classId]) => ({ studentId, classId: classId || null })),
+                        }),
+                    });
+                    const body = await res.json().catch(() => null);
+                    if (!res.ok) throw new Error(body?.error || `요청 실패 (${res.status})`);
+                    setPendingClass(new Map());
+                    setClassNotice(`${body.updated}명의 반을 저장했습니다.`);
+                    refresh();
+                    onChanged?.();
+                } finally {
+                    setSavingClasses(false);
+                }
+            },
+            (err) => {
+                setSavingClasses(false);
+                setClassError(`반 저장 실패: ${err.message}`);
+            }
+        );
+    };
 
     const handleSave = async (data: StudentInput) => {
         await saveStudent(data);
@@ -145,7 +206,39 @@ export default function StudentManagementPanel({
                 {department.name} · {students.length}명
             </Typography>
 
-            {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
+            {error && (
+                <Alert severity="error" sx={{ mb: 2 }}>
+                    {error}
+                </Alert>
+            )}
+            {classError && (
+                <Alert severity="error" sx={{ mb: 2 }} onClose={() => setClassError(null)}>
+                    {classError}
+                </Alert>
+            )}
+            {classNotice && (
+                <Alert severity="success" sx={{ mb: 2 }} onClose={() => setClassNotice(null)}>
+                    {classNotice}
+                </Alert>
+            )}
+            {pendingClass.size > 0 && (
+                <Alert
+                    severity="warning"
+                    sx={{ mb: 2, position: 'sticky', top: 8, zIndex: 2 }}
+                    action={
+                        <Stack direction="row" spacing={1}>
+                            <Button color="inherit" size="small" disabled={savingClasses} onClick={() => setPendingClass(new Map())}>
+                                되돌리기
+                            </Button>
+                            <Button variant="contained" size="small" disabled={savingClasses} onClick={saveClasses}>
+                                {savingClasses ? '저장 중…' : '반 저장'}
+                            </Button>
+                        </Stack>
+                    }
+                >
+                    {pendingClass.size}명의 반을 바꿨습니다. 저장해야 반영됩니다.
+                </Alert>
+            )}
 
             {loading ? (
                 <Box sx={{ display: 'flex', justifyContent: 'center', py: 6 }}>
@@ -172,45 +265,98 @@ export default function StudentManagementPanel({
                                     </TableCell>
                                 </TableRow>
                             ) : (
-                                students.map((student) => (
-                                    <TableRow key={student.id} hover sx={{ opacity: isActiveStatus(student.status) ? 1 : 0.5 }}>
-                                        {hasGrades && <TableCell>{student.gradeLabel || '-'}</TableCell>}
-                                        <TableCell>{student.classLabel ?? '-'}</TableCell>
-                                        <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
-                                            <Tooltip title="수정·부서 이동">
-                                                <IconButton
-                                                    size="small"
-                                                    onClick={() => {
-                                                        setEditTarget(student);
-                                                        setDialogOpen(true);
-                                                    }}
-                                                >
-                                                    <EditIcon fontSize="small" />
-                                                </IconButton>
-                                            </Tooltip>
-                                            {isActiveStatus(student.status) && (
-                                                <Tooltip title="전학 처리">
-                                                    <IconButton size="small" color="error" onClick={() => setConfirmDeactivate(student)} sx={{ mr: 1 }}>
-                                                        <PersonOffIcon fontSize="small" />
+                                students.map((student) => {
+                                    const active = isActiveStatus(student.status);
+                                    const changed = pendingClass.has(student.id);
+                                    const options = classOptionsFor(student);
+                                    const value = pendingClass.get(student.id) ?? student.classId ?? '';
+                                    return (
+                                        <TableRow
+                                            key={student.id}
+                                            hover
+                                            sx={{ opacity: active ? 1 : 0.5, bgcolor: changed ? 'rgba(237, 108, 2, 0.08)' : undefined }}
+                                        >
+                                            {hasGrades && <TableCell>{student.gradeLabel || '-'}</TableCell>}
+                                            <TableCell sx={{ py: 0.5 }}>
+                                                {active && department.classes.length > 0 ? (
+                                                    <TextField
+                                                        select
+                                                        size="small"
+                                                        variant="standard"
+                                                        value={options.some((o) => o.id === value) ? value : value ? '__other' : ''}
+                                                        onChange={(e) => changeClass(student, e.target.value)}
+                                                        sx={{
+                                                            minWidth: 90,
+                                                            '& .MuiSelect-select': {
+                                                                fontWeight: changed ? 700 : 400,
+                                                                color: changed ? 'warning.dark' : undefined,
+                                                            },
+                                                        }}
+                                                    >
+                                                        <MenuItem value="">
+                                                            <em>미배정</em>
+                                                        </MenuItem>
+                                                        {options.map((o) => (
+                                                            <MenuItem key={o.id} value={o.id}>
+                                                                {o.label}
+                                                            </MenuItem>
+                                                        ))}
+                                                        {value && !options.some((o) => o.id === value) && (
+                                                            <MenuItem value="__other" disabled>
+                                                                {student.classLabel ?? '다른 반'}
+                                                            </MenuItem>
+                                                        )}
+                                                    </TextField>
+                                                ) : (
+                                                    (student.classLabel ?? '-')
+                                                )}
+                                            </TableCell>
+                                            <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>
+                                                <Tooltip title="수정·부서 이동">
+                                                    <IconButton
+                                                        size="small"
+                                                        onClick={() => {
+                                                            setEditTarget(student);
+                                                            setDialogOpen(true);
+                                                        }}
+                                                    >
+                                                        <EditIcon fontSize="small" />
                                                     </IconButton>
                                                 </Tooltip>
-                                            )}
-                                            {student.name}
-                                            {student.needsRegistration && (
-                                                <Tooltip title="ch2ch 교적 명단에 없음 — 교적 등록이 필요합니다">
-                                                    <Chip label="교적 등록 필요" size="small" color="warning" sx={{ ml: 1 }} />
-                                                </Tooltip>
-                                            )}
-                                        </TableCell>
-                                        <TableCell align="center">{student.gender === 'M' ? '남' : '여'}</TableCell>
-                                        <TableCell align="center">
-                                            <Chip label={student.status} size="small" color={STATUS_COLOR[student.status] ?? 'default'} variant="outlined" />
-                                        </TableCell>
-                                        <TableCell align="center">
-                                            <AttendanceGroupChip summary={groups.byStudent.get(student.id)} />
-                                        </TableCell>
-                                    </TableRow>
-                                ))
+                                                {isActiveStatus(student.status) && (
+                                                    <Tooltip title="전학 처리">
+                                                        <IconButton
+                                                            size="small"
+                                                            color="error"
+                                                            onClick={() => setConfirmDeactivate(student)}
+                                                            sx={{ mr: 1 }}
+                                                        >
+                                                            <PersonOffIcon fontSize="small" />
+                                                        </IconButton>
+                                                    </Tooltip>
+                                                )}
+                                                {student.name}
+                                                {student.needsRegistration && (
+                                                    <Tooltip title="ch2ch 교적 명단에 없음 — 교적 등록이 필요합니다">
+                                                        <Chip label="교적 등록 필요" size="small" color="warning" sx={{ ml: 1 }} />
+                                                    </Tooltip>
+                                                )}
+                                            </TableCell>
+                                            <TableCell align="center">{student.gender === 'M' ? '남' : '여'}</TableCell>
+                                            <TableCell align="center">
+                                                <Chip
+                                                    label={student.status}
+                                                    size="small"
+                                                    color={STATUS_COLOR[student.status] ?? 'default'}
+                                                    variant="outlined"
+                                                />
+                                            </TableCell>
+                                            <TableCell align="center">
+                                                <AttendanceGroupChip summary={groups.byStudent.get(student.id)} />
+                                            </TableCell>
+                                        </TableRow>
+                                    );
+                                })
                             )}
                         </TableBody>
                     </Table>
@@ -227,6 +373,8 @@ export default function StudentManagementPanel({
                 onClose={() => setDialogOpen(false)}
                 onSave={handleSave}
             />
+
+            <PasswordDialog {...dialogProps} title="관리자 비밀번호" message="바꾼 반 배정을 저장합니다." />
 
             <ClassSheetDialog
                 open={sheetOpen}
