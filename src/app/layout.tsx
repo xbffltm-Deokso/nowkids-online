@@ -4,6 +4,7 @@ import ThemeRegistry from '@/theme/ThemeRegistry';
 export const metadata: Metadata = {
     title: '덕소교회 교회학교 출석',
     description: '덕소교회 교회학교 부서별 출석 관리',
+    robots: { index: false, follow: false }, // 검색엔진에 잡히지 않게 (next.config의 X-Robots-Tag와 함께)
 };
 
 export const viewport: Viewport = {
