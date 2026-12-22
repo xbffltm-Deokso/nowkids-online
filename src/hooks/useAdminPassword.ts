@@ -8,16 +8,6 @@ import { useCallback, useRef, useState } from 'react';
 // - 여러 카드가 동시에 물어도 입력 창은 하나만 뜸
 // - 작업이 실패하면(틀린 비밀번호 등) 잊고 다음에 다시 물음
 
-// 비밀번호를 물어야 하는지 한 번만 확인 (미리보기에서 임시로 끈 경우 바로 실행)
-let modePromise: Promise<boolean> | null = null;
-export function passwordRequired(): Promise<boolean> {
-    modePromise ??= fetch('/api/auth-mode')
-        .then((r) => r.json())
-        .then((d: { passwordRequired: boolean }) => d.passwordRequired !== false)
-        .catch(() => true);
-    return modePromise;
-}
-
 let sharedPassword: string | null = null;
 let pendingPassword: Promise<string> | null = null;
 
@@ -56,10 +46,6 @@ export function useAdminPassword() {
     // 화면 불러오기(useEffect)에서도 쓰므로 함수가 바뀌지 않게 고정
     const withPassword = useCallback(
         async (action: (password: string) => Promise<void>, onError: (err: Error) => void) => {
-            if (!(await passwordRequired())) {
-                action('').catch(onError);
-                return;
-            }
             let password: string;
             try {
                 password = await askPassword();

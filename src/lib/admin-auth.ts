@@ -9,9 +9,6 @@ import { ApiError } from '@/lib/api-utils';
 // 틀린 시도는 DB에 기록해 IP별·전체 횟수를 제한함 (서버 인스턴스가 여러 개여도 함께 적용)
 export const ADMIN_PASSWORD_HEADER = 'x-admin-password';
 
-// APP_PASSWORD를 설정하기 전까지만 쓰는 임시 비밀번호의 SHA-256 해시 (평문은 저장소에 두지 않음)
-const TEMP_PASSWORD_HASH = 'c167f5386fc80de8286cffdb7ba8bc3d8b54fba104f2b6538457f61f43d12106';
-
 const IP_WINDOW_MS = 15 * 60 * 1000;
 const IP_MAX_FAILURES = 5;
 const GLOBAL_WINDOW_MS = 60 * 60 * 1000;
@@ -34,16 +31,14 @@ async function failureCount(since: Date, ip?: string): Promise<number> {
     return row?.n ?? 0;
 }
 
-// 미리보기 배포(Vercel Preview)에서 APP_PASSWORD를 넣지 않았으면 관리자 비밀번호를 묻지 않음 (임시)
-// 라이브(Production)·로컬은 지금처럼 비밀번호 필요. ADMIN_PASSWORD_DISABLED=1로도 끌 수 있음
-// TODO: 라이브 배포 전 교역자 로그인과 함께 다시 정리
-export function adminPasswordDisabled(): boolean {
-    if (process.env.ADMIN_PASSWORD_DISABLED === '1') return true;
-    return process.env.VERCEL_ENV === 'preview' && !process.env.APP_PASSWORD;
-}
-
 export async function requireAdmin(req: NextRequest): Promise<void> {
-    if (adminPasswordDisabled()) return;
+    // APP_PASSWORD가 없으면 열어 두지 않고 관리자 기능을 모두 막음 (미리보기·로컬도 같음)
+    const password = process.env.APP_PASSWORD;
+    if (!password) {
+        console.error('[admin-auth] APP_PASSWORD가 설정되지 않아 관리자 기능을 막았습니다.');
+        throw new ApiError(503, '서버에 관리자 비밀번호가 설정되지 않아 관리자 기능을 쓸 수 없습니다.');
+    }
+
     const ip = clientIp(req);
     const now = Date.now();
 
@@ -67,10 +62,8 @@ export async function requireAdmin(req: NextRequest): Promise<void> {
         given = '';
     }
 
-    const password = process.env.APP_PASSWORD;
-    const expected = password ? sha256(password) : Buffer.from(TEMP_PASSWORD_HASH, 'hex');
     // 해시끼리 고정 시간 비교 (응답 시간으로 비밀번호를 추측하지 못하게)
-    if (given && timingSafeEqual(sha256(given), expected)) {
+    if (given && timingSafeEqual(sha256(given), sha256(password))) {
         return;
     }
 
