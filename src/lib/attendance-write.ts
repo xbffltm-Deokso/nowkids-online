@@ -36,6 +36,17 @@ export async function writeAttendance(opts: {
     const changedIds = new Set(changes.map((c) => c.studentId));
     const toFill = fillAbsent.filter((id) => !changedIds.has(id) && !prev.has(id));
 
+    if (changed.length === 0 && toFill.length === 0) return { saved: 0, filled: 0 };
+
+    // 같은 반을 두 사람이 동시에 저장하면 서로의 행을 기다리다 교착(40P01)이 난다.
+    // 쓰기 전에 학생별 잠금을 늘 같은 순서로 잡아, 나중 저장이 앞 저장을 기다리게 한다. (잠금은 저장이 끝나면 풀림)
+    const lockKeys = sql.join([...changed.map((c) => c.studentId), ...toFill].map((id) => sql`(${`${id}_${date}`})`), sql`, `);
+    const lock = db.execute(sql`
+        select pg_advisory_xact_lock(k) from (
+            select distinct hashtextextended(v.id, 0) as k from (values ${lockKeys}) as v(id) order by k
+        ) as keys
+    `);
+
     const queries = [];
     if (changed.length > 0) {
         queries.push(
@@ -81,8 +92,6 @@ export async function writeAttendance(opts: {
                 .onConflictDoNothing({ target: attendanceRecords.id })
         );
     }
-    if (queries.length > 0) {
-        await db.batch(queries as [typeof queries[number], ...typeof queries]);
-    }
+    await db.batch([lock, ...queries]);
     return { saved: changed.length, filled: toFill.length };
 }
