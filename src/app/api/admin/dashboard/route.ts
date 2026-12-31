@@ -2,7 +2,7 @@ import { requireAdmin } from '@/lib/admin-auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { and, asc, eq, gte, isNull } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { attendanceRecords, classes, departments, students } from '@/lib/schema';
+import { attendanceRecords, classes, departments, grades, students } from '@/lib/schema';
 import { badRequest, withErrorHandling } from '@/lib/api-utils';
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -22,13 +22,14 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
 
     const since = daysAgo(date, 56); // 최근 8주
 
-    const [deptRows, classRows, studentRows, recentAtt] = await Promise.all([
+    const [deptRows, classRows, gradeRows, studentRows, recentAtt] = await Promise.all([
         db
             .select()
             .from(departments)
             .where(and(eq(departments.kind, 'school'), isNull(departments.archivedAt)))
             .orderBy(asc(departments.sortOrder), asc(departments.name)),
         db.select().from(classes).where(isNull(classes.archivedAt)).orderBy(asc(classes.sortOrder), asc(classes.name)),
+        db.select().from(grades).orderBy(asc(grades.sortOrder), asc(grades.name)),
         db.select().from(students),
         db.select().from(attendanceRecords).where(gte(attendanceRecords.date, since)),
     ]);
@@ -94,18 +95,24 @@ export const GET = withErrorHandling(async (req: NextRequest) => {
 
         const newFriendPresent = newFriends.filter((s) => attOnDate.get(s.id) === true).length;
 
-        // 미입력 반 계산
+        // 입력이 덜 된 반 계산 — 교사 화면과 같은 묶음(반, 반이 없으면 학년별)에서 전원이 입력돼야 완료
         const missingClasses: string[] = [];
-        for (const c of classesByDept.get(dept.id) ?? []) {
-            const classStudents = active.filter((s) => s.classId === c.id);
-            if (classStudents.length === 0) continue;
-            const anyRecorded = classStudents.some((s) => attOnDate.has(s.id));
-            if (!anyRecorded) missingClasses.push(c.name);
+        const checkGroup = (name: string, group: typeof active) => {
+            const done = group.filter((s) => attOnDate.has(s.id)).length;
+            if (done === group.length) return;
+            missingClasses.push(done === 0 ? name : `${name} (${done}/${group.length}명 입력)`);
+        };
+        const deptClasses = classesByDept.get(dept.id) ?? [];
+        for (const c of deptClasses) {
+            checkGroup(c.name, active.filter((s) => s.classId === c.id));
         }
         const unassigned = active.filter((s) => !s.classId);
-        if (unassigned.length > 0 && !unassigned.some((s) => attOnDate.has(s.id))) {
-            missingClasses.push('반 미배정');
+        const deptGrades = gradeRows.filter((g) => g.departmentId === dept.id);
+        for (const g of deptGrades) {
+            checkGroup(deptClasses.length > 0 ? `${g.name} 미배정` : g.name, unassigned.filter((s) => s.gradeId === g.id));
         }
+        const gradeIds = new Set(deptGrades.map((g) => g.id));
+        checkGroup('반 미배정', unassigned.filter((s) => !s.gradeId || !gradeIds.has(s.gradeId)));
 
         return {
             departmentId: dept.id,

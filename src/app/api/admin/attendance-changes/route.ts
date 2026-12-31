@@ -61,7 +61,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
             .where(eq(attendanceRecords.id, current.id));
     } else {
         await db.insert(attendanceRecords).values({
-            id: `${change.date}_${change.studentId}`,
+            id: `${change.studentId}_${change.date}`, // 다른 저장 경로와 같은 ID여야 같은 날 기록이 둘로 늘지 않음
             studentId: change.studentId,
             date: change.date,
             status: change.oldStatus,

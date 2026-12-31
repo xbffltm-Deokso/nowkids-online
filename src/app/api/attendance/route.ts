@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, asc, desc, eq, gte, or, sql } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { attendanceRecords, students } from '@/lib/schema';
+import { attendanceChanges, attendanceRecords, students } from '@/lib/schema';
 import { requireAdmin } from '@/lib/admin-auth';
 import { studentScope } from '@/lib/student-scope';
 import {
@@ -89,6 +89,7 @@ export const POST = withErrorHandling(async (req: NextRequest) => {
 });
 
 // DELETE /api/attendance — [{ studentId, date }] 배열로 받은 기록 삭제 ("기록 없음"으로 되돌리기)
+// 삭제도 변경 기록에 남겨 관리자가 되돌릴 수 있게 함
 export const DELETE = withErrorHandling(async (req: NextRequest) => {
     await requireAdmin(req);
     const list = asList(await readJson(req));
@@ -105,10 +106,37 @@ export const DELETE = withErrorHandling(async (req: NextRequest) => {
         );
     });
 
-    const rows = await db
-        .delete(attendanceRecords)
-        .where(or(...targets))
-        .returning();
+    const before = await db
+        .select({
+            studentId: attendanceRecords.studentId,
+            date: attendanceRecords.date,
+            status: attendanceRecords.status,
+            reason: attendanceRecords.reason,
+            departmentId: students.departmentId,
+        })
+        .from(attendanceRecords)
+        .innerJoin(students, eq(students.id, attendanceRecords.studentId))
+        .where(or(...targets));
+    if (before.length === 0) {
+        return NextResponse.json([]);
+    }
+
+    // 삭제와 변경 기록을 한 번에 처리 (하나만 저장되는 일이 없게)
+    const [rows] = await db.batch([
+        db.delete(attendanceRecords).where(or(...targets)).returning(),
+        db.insert(attendanceChanges).values(
+            before.map((r) => ({
+                studentId: r.studentId,
+                date: r.date,
+                oldStatus: r.status,
+                newStatus: null,
+                oldReason: r.reason,
+                newReason: null,
+                via: 'staff',
+                departmentId: r.departmentId,
+            }))
+        ),
+    ]);
 
     return NextResponse.json(rows);
 });
