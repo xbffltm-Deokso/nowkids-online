@@ -141,6 +141,13 @@ function classOf(row: AttendanceMatrixRow): string {
     return row.student.classLabel ?? `${row.student.classNum}반`;
 }
 
+// 반 필터용 이름 — 학년마다 "1반"이 있으므로 학년을 붙여 구분 (예: "1학년 1반")
+function classKeyOf(row: AttendanceMatrixRow): string {
+    const grade = gradeOf(row);
+    const cls = classOf(row);
+    return !grade || cls.startsWith(grade) ? cls : `${grade} ${cls}`;
+}
+
 function downloadCSV(
     rows: AttendanceMatrixRow[],
     dates: string[],
@@ -184,6 +191,17 @@ function downloadCSV(
     URL.revokeObjectURL(url);
 }
 
+// 필터 목록 맨 위의 "전체 선택·전체 해제" 항목 값
+const SELECT_ALL = '__all__';
+const SELECT_NONE = '__none__';
+
+function nextSelection(value: string | string[], options: string[]): string[] {
+    const list = typeof value === 'string' ? value.split(',') : value;
+    if (list.includes(SELECT_ALL)) return options;
+    if (list.includes(SELECT_NONE)) return [];
+    return list;
+}
+
 export default function AttendanceMatrix({ rows, dates, scopeLabel, showClass, onSaveBatch }: AttendanceMatrixProps) {
     const stickyCell = { position: 'sticky' as const, bgcolor: 'background.paper', zIndex: 1 };
     const nameLeft = showClass ? 72 : 0;
@@ -216,9 +234,17 @@ export default function AttendanceMatrix({ rows, dates, scopeLabel, showClass, o
 
     const availableClasses = useMemo(() => {
         const set = new Set<string>();
-        rows.forEach((r) => set.add(classOf(r)));
+        rows.forEach((r) => set.add(classKeyOf(r)));
         return Array.from(set);
     }, [rows]);
+
+    // 반 필터에는 고른 학년의 반만 보여 줌 (숨은 반의 선택 상태는 그대로 둠)
+    const visibleClasses = useMemo(() => {
+        const set = new Set<string>();
+        rows.forEach((r) => { if (selectedGrades.includes(gradeOf(r))) set.add(classKeyOf(r)); });
+        return Array.from(set);
+    }, [rows, selectedGrades]);
+    const visibleSelectedClasses = visibleClasses.filter((c) => selectedClasses.includes(c));
 
     useEffect(() => { setSelectedGrades(availableGrades); }, [availableGrades]);
     useEffect(() => { setSelectedClasses(availableClasses); }, [availableClasses]);
@@ -231,8 +257,8 @@ export default function AttendanceMatrix({ rows, dates, scopeLabel, showClass, o
                     const name = row.student.name.toLowerCase().replace(/\s+/g, '');
                     if (!name.includes(term)) return false;
                 }
-                if (selectedGrades.length > 0 && !selectedGrades.includes(gradeOf(row))) return false;
-                if (selectedClasses.length > 0 && !selectedClasses.includes(classOf(row))) return false;
+                if (!selectedGrades.includes(gradeOf(row))) return false;
+                if (!selectedClasses.includes(classKeyOf(row))) return false;
                 return true;
             })
             .sort((a, b) => {
@@ -364,14 +390,16 @@ export default function AttendanceMatrix({ rows, dates, scopeLabel, showClass, o
                                     <Select
                                         multiple
                                         value={selectedGrades}
-                                        onChange={(e) => setSelectedGrades(typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value)}
+                                        onChange={(e) => setSelectedGrades(nextSelection(e.target.value, availableGrades))}
                                         input={<OutlinedInput label="학년 필터" />}
                                         renderValue={(s) => `${s.length}개 학년`}
                                     >
+                                        <MenuItem value={SELECT_ALL}>전체 선택</MenuItem>
+                                        <MenuItem value={SELECT_NONE} divider>전체 해제</MenuItem>
                                         {availableGrades.map((g) => (
                                             <MenuItem key={g} value={g}>
                                                 <Checkbox checked={selectedGrades.indexOf(g) > -1} size="small" />
-                                                <ListItemText primary={g} />
+                                                <ListItemText primary={g || '학년 없음'} />
                                             </MenuItem>
                                         ))}
                                     </Select>
@@ -382,12 +410,17 @@ export default function AttendanceMatrix({ rows, dates, scopeLabel, showClass, o
                                     <InputLabel>반 필터</InputLabel>
                                     <Select
                                         multiple
-                                        value={selectedClasses}
-                                        onChange={(e) => setSelectedClasses(typeof e.target.value === 'string' ? e.target.value.split(',') : e.target.value)}
+                                        value={visibleSelectedClasses}
+                                        onChange={(e) => {
+                                            const next = nextSelection(e.target.value, visibleClasses);
+                                            setSelectedClasses((prev) => [...prev.filter((c) => !visibleClasses.includes(c)), ...next]);
+                                        }}
                                         input={<OutlinedInput label="반 필터" />}
                                         renderValue={(s) => `${s.length}개 반`}
                                     >
-                                        {availableClasses.map((c) => (
+                                        <MenuItem value={SELECT_ALL}>전체 선택</MenuItem>
+                                        <MenuItem value={SELECT_NONE} divider>전체 해제</MenuItem>
+                                        {visibleClasses.map((c) => (
                                             <MenuItem key={c} value={c}>
                                                 <Checkbox checked={selectedClasses.indexOf(c) > -1} size="small" />
                                                 <ListItemText primary={c} />
