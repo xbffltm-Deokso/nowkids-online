@@ -140,6 +140,7 @@ export interface LinkRoster {
     classKey: string | null; // students를 불러온 반 (반을 고르기 전에는 null, students는 빈 배열)
     students: { id: string; name: string; gradeId: string | null; classId: string | null; status: string }[];
     attendance: Record<string, { status: boolean; reason: string | null }>;
+    teachers: { id: string; name: string; mark: { status: boolean; reason: string | null } | null }[]; // 고른 반의 담당 선생님
 }
 
 // 부서 관리 화면 데이터 (GET /api/departments?detail=1)

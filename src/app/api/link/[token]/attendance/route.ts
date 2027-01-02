@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { and, eq, inArray } from 'drizzle-orm';
 import { db } from '@/lib/db';
-import { students } from '@/lib/schema';
+import { students, teachers } from '@/lib/schema';
 import {
     asObject,
     badRequest,
@@ -14,10 +14,13 @@ import {
 } from '@/lib/api-utils';
 import { departmentFromToken } from '@/lib/department-link';
 import { writeAttendance } from '@/lib/attendance-write';
+import { writeTeacherAttendance } from '@/lib/teacher-attendance-write';
+import { UUID_RE } from '@/lib/department-admin';
 import { enforceLinkRateLimit } from '@/lib/link-rate-limit';
 
 // POST /api/link/[token]/attendance
 // { date, changes: [{ studentId, status, reason }], fillAbsent: [studentId] }
+// teachers: [{ teacherId, status, reason }] = 담당 선생님 출결 (누른 선생님만. 기록이 없으면 출석으로 계산)
 // changes = 교사가 바꾼 학생만, fillAbsent = 화면의 반에서 아직 기록이 없는 학생(결석으로 채움, 이미 있으면 그대로)
 const MAX_STUDENTS = 300;
 
@@ -52,6 +55,28 @@ export const POST = withErrorHandling(async (req: NextRequest, { params }: { par
         if (owned.length !== ids.length) badRequest('이 부서 학생이 아닌 학생이 포함되어 있습니다.');
     }
 
+    const rawTeachers = Array.isArray(body.teachers) ? body.teachers : [];
+    if (rawTeachers.length > MAX_STUDENTS) badRequest('한 번에 저장할 수 있는 교사 수를 넘었습니다.');
+    const teacherMarks = rawTeachers.map((raw) => {
+        const t = asObject(raw);
+        const teacherId = requireString(t.teacherId, 'teacherId');
+        if (!UUID_RE.test(teacherId)) badRequest('올바른 교사가 아닙니다.');
+        return {
+            teacherId,
+            present: requireBoolean(t.status, 'status'),
+            reason: optionalString(t.reason, 'reason')?.trim().slice(0, 100) || null,
+        };
+    });
+    const teacherIds = [...new Set(teacherMarks.map((t) => t.teacherId))];
+    if (teacherIds.length > 0) {
+        const owned = await db
+            .select({ id: teachers.id })
+            .from(teachers)
+            .where(and(eq(teachers.departmentId, dep.id), eq(teachers.active, true), inArray(teachers.id, teacherIds)));
+        if (owned.length !== teacherIds.length) badRequest('이 부서 선생님이 아닌 분이 포함되어 있습니다. 새로고침한 뒤 다시 저장해 주세요.');
+    }
+
     const result = await writeAttendance({ date, changes, fillAbsent, via: 'link', departmentId: dep.id });
-    return NextResponse.json(result);
+    await writeTeacherAttendance(date, teacherMarks, 'link', true);
+    return NextResponse.json({ ...result, teachers: teacherIds.length });
 });

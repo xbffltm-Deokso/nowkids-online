@@ -25,13 +25,16 @@ interface Props {
     department: DepartmentDetail;
     version: number;
     onSaved?: () => void;
+    classByTeacher?: Map<string, string | null>; // 명단에서 방금 바꾼 담당 반 (다시 불러오면 입력 중인 결석 표시가 사라지므로 따로 받음)
 }
 
-export default function TeacherAttendanceCard({ department, version, onSaved }: Props) {
+export default function TeacherAttendanceCard({ department, version, onSaved, classByTeacher }: Props) {
     const { withPassword, dialogProps } = useAdminPassword();
     const [date, setDate] = useState(getSundayOfCurrentWeek());
     const [items, setItems] = useState<TeacherAttendanceItem[]>([]);
     const [recorded, setRecorded] = useState(false);
+    const [linkCount, setLinkCount] = useState(0);
+    const [touched, setTouched] = useState<Set<string>>(new Set()); // 이 화면에서 바꾼 교사
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
@@ -51,6 +54,8 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
                         if (!res.ok) throw new Error(data?.error || '불러오기 실패');
                         setItems(data.items ?? []);
                         setRecorded(Boolean(data.recorded));
+                        setLinkCount(data.linkCount ?? 0);
+                        setTouched(new Set());
                     } finally {
                         setLoading(false);
                     }
@@ -64,7 +69,10 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
         load();
     }, [load, version]);
 
+    const touch = (teacherId: string) => setTouched((prev) => new Set(prev).add(teacherId));
+
     const toggleAbsent = (teacherId: string) => {
+        touch(teacherId);
         setItems((prev) =>
             prev.map((it) =>
                 it.teacherId === teacherId
@@ -79,6 +87,7 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
     };
 
     const setReason = (teacherId: string, reason: string) => {
+        touch(teacherId);
         setItems((prev) => prev.map((it) => (it.teacherId === teacherId ? { ...it, reason } : it)));
     };
 
@@ -95,11 +104,11 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
                             'Content-Type': 'application/json',
                             'X-Admin-Password': encodeURIComponent(password),
                         },
-                        body: JSON.stringify({ date, records: items }),
+                        body: JSON.stringify({ date, records: items.map((it) => ({ ...it, touched: touched.has(it.teacherId) })) }),
                     });
                     const data = await res.json();
                     if (!res.ok) throw new Error(data?.error || '저장 실패');
-                    setRecorded(true);
+                    await load(); // 그사이 선생님이 입력한 값까지 다시 보여 줌
                     setMessage(`${date} 교사 출결이 저장되었습니다.`);
                     onSaved?.();
                 } finally {
@@ -123,6 +132,7 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
                         주별 교사 출결
                     </TypographyAtom>
                     <Chip size="small" color={recorded ? 'success' : 'default'} label={recorded ? '저장됨' : '미저장 (기본 전원 출석)'} />
+                    {linkCount > 0 && <Chip size="small" color="info" label={`선생님이 직접 입력 ${linkCount}명`} />}
                 </Stack>
                 <Stack direction="row" spacing={1.5} alignItems="center">
                     <DateSelector date={date} onDateChange={setDate} />
@@ -170,7 +180,7 @@ export default function TeacherAttendanceCard({ department, version, onSaved }: 
                             <TableRow key={it.teacherId}>
                                 <TableCell>{it.name}</TableCell>
                                 <TableCell>{it.role ?? '-'}</TableCell>
-                                <TableCell>{className(it.classId)}</TableCell>
+                                <TableCell>{className(classByTeacher?.has(it.teacherId) ? classByTeacher.get(it.teacherId)! : it.classId)}</TableCell>
                                 <TableCell align="center">
                                     <Checkbox
                                         size="small"

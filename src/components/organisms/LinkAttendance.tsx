@@ -30,7 +30,7 @@ const REASONS = ["여행", "가족모임", "아픔", "시험/학원"];
 // "기타"를 누르면 짧은 사유를 직접 적을 수 있음. 적은 글이 그대로 사유로 저장됨(비워 두면 "기타")
 const OTHER = "기타";
 const OTHER_MAX = 30;
-const isOtherReason = (reason: string | null) => reason !== null && !REASONS.includes(reason);
+const TEACHER_REASONS = ["여행", "가족모임", "아픔"];
 
 type Mark = { status: boolean; reason: string | null };
 
@@ -56,6 +56,7 @@ export default function LinkAttendance({ token }: { token: string }) {
   const [date, setDate] = useState<string | null>(null);
   const [gradeKey, setGradeKey] = useState<string | null>(null);
   const [marks, setMarks] = useState<Record<string, Mark>>({}); // 화면에서 바꾼 값 (studentId → 표시)
+  const [teacherMarks, setTeacherMarks] = useState<Record<string, Mark>>({}); // 화면에서 바꾼 담당 선생님 출결
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{
@@ -80,6 +81,7 @@ export default function LinkAttendance({ token }: { token: string }) {
         setRoster(data);
         setDate(data.date);
         setMarks({});
+        setTeacherMarks({});
       } catch (err) {
         setMessage({ type: "error", text: (err as Error).message });
       } finally {
@@ -142,11 +144,23 @@ export default function LinkAttendance({ token }: { token: string }) {
     );
   });
 
+  const teachers = classKey ? (roster?.teachers ?? []) : [];
+  const changedTeachers = teachers.filter((t) => {
+    const m = teacherMarks[t.id];
+    return (
+      m &&
+      (!t.mark ||
+        t.mark.status !== m.status ||
+        (t.mark.reason ?? null) !== (m.reason ?? null))
+    );
+  });
+  const changedCount = changedIds.length + changedTeachers.length;
+
   const setMark = (id: string, mark: Mark) =>
     setMarks((prev) => ({ ...prev, [id]: mark }));
 
   const confirmDiscard = () =>
-    changedIds.length === 0 ||
+    changedCount === 0 ||
     confirm(
       "저장하지 않은 변경이 있습니다. 다른 곳으로 옮기면 사라집니다. 옮길까요?",
     );
@@ -178,11 +192,19 @@ export default function LinkAttendance({ token }: { token: string }) {
     setSaving(true);
     setMessage(null);
     try {
+      // 선생님 출석만 눌렀으면 학생은 건드리지 않음 (아직 확인하지 않은 학생이 모두 결석이 되지 않게)
+      const teachersOnly =
+        changedTeachers.length > 0 && changedIds.length === 0;
       // 고른 반에서 기록이 없는 학생은 결석으로 채움
-      const fillAbsent = roster.students
+      const unmarked = roster.students
         .filter((s) => !stored[s.id] && !changedIds.includes(s.id))
         .map((s) => s.id);
-      const result = await api<{ saved: number; filled: number }>(
+      const fillAbsent = teachersOnly ? [] : unmarked;
+      const result = await api<{
+        saved: number;
+        filled: number;
+        teachers: number;
+      }>(
         `/api/link/${token}/attendance`,
         {
           method: "POST",
@@ -195,12 +217,19 @@ export default function LinkAttendance({ token }: { token: string }) {
               reason: marks[id].reason,
             })),
             fillAbsent,
+            teachers: changedTeachers.map((t) => ({
+              teacherId: t.id,
+              status: teacherMarks[t.id].status,
+              reason: teacherMarks[t.id].reason,
+            })),
           }),
         },
       );
       setMessage({
         type: "success",
-        text: `저장했습니다 (변경 ${result.saved}명, 결석으로 채움 ${result.filled}명)`,
+        text: teachersOnly
+          ? `선생님 출석을 저장했습니다 (${result.teachers}명).${unmarked.length > 0 ? " 학생 출석도 표시하고 저장해 주세요." : ""}`
+          : `저장했습니다 (변경 ${result.saved}명, 결석으로 채움 ${result.filled}명${result.teachers > 0 ? `, 선생님 ${result.teachers}명` : ""})`,
       });
       await load(date, classKey);
     } catch (err) {
@@ -313,6 +342,32 @@ export default function LinkAttendance({ token }: { token: string }) {
         </Box>
       ) : (
         <>
+          {teachers.length > 0 && (
+            <Box sx={{ mb: 2.5 }}>
+              <TypographyAtom
+                variant="body2"
+                color="text.secondary"
+                sx={{ mb: 1 }}
+              >
+                담당 선생님 · 누르지 않으면 출석으로 계산됩니다
+              </TypographyAtom>
+              <Stack spacing={1}>
+                {teachers.map((t) => (
+                  <PersonCard
+                    key={t.id}
+                    name={`${t.name} 선생님`}
+                    mark={teacherMarks[t.id] ?? t.mark}
+                    changed={changedTeachers.includes(t)}
+                    reasons={TEACHER_REASONS}
+                    onMark={(m) =>
+                      setTeacherMarks((prev) => ({ ...prev, [t.id]: m }))
+                    }
+                  />
+                ))}
+              </Stack>
+            </Box>
+          )}
+
           <TypographyAtom variant="body2" color="text.secondary" sx={{ mb: 1 }}>
             {selectedClass
               ? `${gradeButtons.find((g) => g.key === gradeOf(selectedClass))?.name ?? ""} ${selectedClass.name}`.trim()
@@ -321,107 +376,17 @@ export default function LinkAttendance({ token }: { token: string }) {
           </TypographyAtom>
 
           <Stack spacing={1}>
-            {visible.map((s) => {
-              const mark = current(s.id);
-              const present = mark?.status === true;
-              const changed = changedIds.includes(s.id);
-              return (
-                <Paper
-                  key={s.id}
-                  variant="outlined"
-                  sx={{
-                    p: 1.5,
-                    borderColor: changed ? "warning.main" : undefined,
-                  }}
-                >
-                  <Stack direction="row" alignItems="center" spacing={1}>
-                    <Box sx={{ flex: 1, minWidth: 0 }}>
-                      <TypographyAtom variant="body1" fontWeight="bold" noWrap>
-                        {s.name}
-                      </TypographyAtom>
-                      {s.status === "새친구" && (
-                        <Chip
-                          label="새친구"
-                          size="small"
-                          color="info"
-                          sx={{ mt: 0.5 }}
-                        />
-                      )}
-                    </Box>
-                    <ToggleButtonGroup
-                      exclusive
-                      size="medium"
-                      value={mark ? (present ? "in" : "out") : null}
-                      onChange={(_, v) =>
-                        v &&
-                        setMark(s.id, {
-                          status: v === "in",
-                          reason: v === "in" ? null : (mark?.reason ?? null),
-                        })
-                      }
-                    >
-                      <ToggleButton value="in" color="success" sx={{ px: 2 }}>
-                        출석
-                      </ToggleButton>
-                      <ToggleButton value="out" color="error" sx={{ px: 2 }}>
-                        결석
-                      </ToggleButton>
-                    </ToggleButtonGroup>
-                  </Stack>
-                  {mark && !mark.status && (
-                    <Stack
-                      direction="row"
-                      spacing={0.5}
-                      sx={{ mt: 1, flexWrap: "wrap" }}
-                      useFlexGap
-                    >
-                      {REASONS.map((r) => (
-                        <Chip
-                          key={r}
-                          size="small"
-                          label={r}
-                          variant={mark.reason === r ? "filled" : "outlined"}
-                          onClick={() =>
-                            setMark(s.id, {
-                              status: false,
-                              reason: mark.reason === r ? null : r,
-                            })
-                          }
-                        />
-                      ))}
-                      <Chip
-                        size="small"
-                        label={OTHER}
-                        variant={isOtherReason(mark.reason) ? "filled" : "outlined"}
-                        onClick={() =>
-                          setMark(s.id, {
-                            status: false,
-                            reason: isOtherReason(mark.reason) ? null : OTHER,
-                          })
-                        }
-                      />
-                      {isOtherReason(mark.reason) && (
-                        <TextField
-                          size="small"
-                          fullWidth
-                          autoFocus
-                          placeholder="사유를 짧게 적어 주세요"
-                          value={mark.reason === OTHER ? "" : (mark.reason ?? "")}
-                          onChange={(e) =>
-                            setMark(s.id, {
-                              status: false,
-                              reason: e.target.value.trim() ? e.target.value.slice(0, OTHER_MAX) : OTHER,
-                            })
-                          }
-                          slotProps={{ htmlInput: { maxLength: OTHER_MAX } }}
-                          sx={{ mt: 0.5 }}
-                        />
-                      )}
-                    </Stack>
-                  )}
-                </Paper>
-              );
-            })}
+            {visible.map((s) => (
+              <PersonCard
+                key={s.id}
+                name={s.name}
+                badge={s.status === "새친구" ? "새친구" : undefined}
+                mark={current(s.id)}
+                changed={changedIds.includes(s.id)}
+                reasons={REASONS}
+                onMark={(m) => setMark(s.id, m)}
+              />
+            ))}
             {visible.length === 0 && (
               <TypographyAtom variant="body2" color="text.secondary">
                 이 반에 학생이 없습니다.
@@ -456,8 +421,8 @@ export default function LinkAttendance({ token }: { token: string }) {
               ) : undefined
             }
           >
-            {changedIds.length > 0
-              ? `저장 (${changedIds.length}명 변경)`
+            {changedCount > 0
+              ? `저장 (${changedCount}명 변경)`
               : "저장"}
           </Button>
         </Box>
@@ -489,6 +454,107 @@ export default function LinkAttendance({ token }: { token: string }) {
         }}
       />
     </Box>
+  );
+}
+
+// 이름 + 출석·결석 버튼 + 결석 사유 (학생·선생님 공용)
+function PersonCard({
+  name,
+  badge,
+  mark,
+  changed,
+  reasons,
+  onMark,
+}: {
+  name: string;
+  badge?: string;
+  mark: Mark | null;
+  changed: boolean;
+  reasons: string[];
+  onMark: (mark: Mark) => void;
+}) {
+  const isOther =
+    !!mark && mark.reason !== null && !reasons.includes(mark.reason);
+  const setReason = (reason: string | null) =>
+    onMark({ status: false, reason });
+
+  return (
+    <Paper
+      variant="outlined"
+      sx={{ p: 1.5, borderColor: changed ? "warning.main" : undefined }}
+    >
+      <Stack direction="row" alignItems="center" spacing={1}>
+        <Box sx={{ flex: 1, minWidth: 0 }}>
+          <TypographyAtom variant="body1" fontWeight="bold" noWrap>
+            {name}
+          </TypographyAtom>
+          {badge && (
+            <Chip label={badge} size="small" color="info" sx={{ mt: 0.5 }} />
+          )}
+        </Box>
+        <ToggleButtonGroup
+          exclusive
+          size="medium"
+          value={mark ? (mark.status ? "in" : "out") : null}
+          onChange={(_, v) =>
+            v &&
+            onMark({
+              status: v === "in",
+              reason: v === "in" ? null : (mark?.reason ?? null),
+            })
+          }
+        >
+          <ToggleButton value="in" color="success" sx={{ px: 2 }}>
+            출석
+          </ToggleButton>
+          <ToggleButton value="out" color="error" sx={{ px: 2 }}>
+            결석
+          </ToggleButton>
+        </ToggleButtonGroup>
+      </Stack>
+      {mark && !mark.status && (
+        <Stack
+          direction="row"
+          spacing={0.5}
+          sx={{ mt: 1, flexWrap: "wrap" }}
+          useFlexGap
+        >
+          {reasons.map((r) => (
+            <Chip
+              key={r}
+              size="small"
+              label={r}
+              variant={mark.reason === r ? "filled" : "outlined"}
+              onClick={() => setReason(mark.reason === r ? null : r)}
+            />
+          ))}
+          <Chip
+            size="small"
+            label={OTHER}
+            variant={isOther ? "filled" : "outlined"}
+            onClick={() => setReason(isOther ? null : OTHER)}
+          />
+          {isOther && (
+            <TextField
+              size="small"
+              fullWidth
+              autoFocus
+              placeholder="사유를 짧게 적어 주세요"
+              value={mark.reason === OTHER ? "" : (mark.reason ?? "")}
+              onChange={(e) =>
+                setReason(
+                  e.target.value.trim()
+                    ? e.target.value.slice(0, OTHER_MAX)
+                    : OTHER,
+                )
+              }
+              slotProps={{ htmlInput: { maxLength: OTHER_MAX } }}
+              sx={{ mt: 0.5 }}
+            />
+          )}
+        </Stack>
+      )}
+    </Paper>
   );
 }
 

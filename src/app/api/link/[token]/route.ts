@@ -1,7 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, count, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { attendanceRecords, classes, grades, students } from "@/lib/schema";
+import {
+  attendanceRecords,
+  classes,
+  grades,
+  students,
+  teacherAttendance,
+  teachers,
+} from "@/lib/schema";
 import { requireDate, withErrorHandling } from "@/lib/api-utils";
 import { departmentFromToken } from "@/lib/department-link";
 import { getSundayOfCurrentWeek } from "@/utils/dateUtils";
@@ -164,6 +171,36 @@ export const GET = withErrorHandling(
           )
       : [];
 
+    // 고른 반의 담당 선생님과 그날 출결 (이름만)
+    // 사유는 이 링크에서 적은 것만 돌려줌 — 교역자가 적은 사유(병결 등)는 링크 화면에 보이지 않게
+    const teacherRows =
+      studentRows.length && classKey && !classKey.startsWith(UNASSIGNED)
+        ? await db
+            .select({
+              id: teachers.id,
+              name: teachers.name,
+              present: teacherAttendance.present,
+              reason: teacherAttendance.reason,
+              updatedBy: teacherAttendance.updatedBy,
+            })
+            .from(teachers)
+            .leftJoin(
+              teacherAttendance,
+              and(
+                eq(teacherAttendance.teacherId, teachers.id),
+                eq(teacherAttendance.date, date),
+              ),
+            )
+            .where(
+              and(
+                eq(teachers.departmentId, dep.id),
+                eq(teachers.classId, classKey),
+                eq(teachers.active, true),
+              ),
+            )
+            .orderBy(asc(teachers.name))
+        : [];
+
     const res = NextResponse.json({
       department: { name: dep.name },
       date,
@@ -174,6 +211,17 @@ export const GET = withErrorHandling(
       classKey:
         classKey && options.some((o) => o.key === classKey) ? classKey : null,
       students: studentRows,
+      teachers: teacherRows.map((t) => ({
+        id: t.id,
+        name: t.name,
+        mark:
+          t.present === null
+            ? null
+            : {
+                status: t.present,
+                reason: t.updatedBy === "link" ? t.reason : null,
+              },
+      })),
       attendance: Object.fromEntries(
         records.map((r) => [
           r.studentId,

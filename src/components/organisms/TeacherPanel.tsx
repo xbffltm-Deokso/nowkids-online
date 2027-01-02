@@ -92,6 +92,35 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
         );
     };
 
+    // 명단에서 담당 반을 고르면 바로 저장
+    const handleClassChange = (t: TeacherInfo, classId: string) => {
+        setError(null);
+        withPassword(
+            async (password) => {
+                const res = await fetch('/api/admin/teachers', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-Admin-Password': encodeURIComponent(password),
+                    },
+                    body: JSON.stringify({
+                        id: t.id,
+                        departmentId: department.id,
+                        name: t.name,
+                        classId: classId || null,
+                        role: t.role,
+                        phone: t.phone,
+                        active: t.active,
+                    }),
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data?.error || '담당 반 저장 실패');
+                setList((prev) => prev.map((x) => (x.id === t.id ? { ...x, classId: classId || null } : x)));
+            },
+            (err) => setError(err.message)
+        );
+    };
+
     const handleDelete = (id: string) => {
         setError(null);
         withPassword(
@@ -111,19 +140,20 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
         );
     };
 
-    const className = (id: string | null) => department.classes.find((c) => c.id === id)?.name ?? '-';
+    const classByTeacher = new Map(list.map((t) => [t.id, t.classId]));
 
     return (
         <Stack spacing={3}>
             <PasswordDialog {...dialogProps} title="관리자 비밀번호" message="교사 명단을 수정합니다." />
-            <TeacherAttendanceCard department={department} version={version} onSaved={load} />
+            <TeacherAttendanceCard department={department} version={version} onSaved={load} classByTeacher={classByTeacher} />
 
             <Paper sx={{ p: 3 }}>
                 <TypographyAtom variant="h6" fontWeight={700} gutterBottom>
                     교사 명단 ({department.name})
                 </TypographyAtom>
                 <TypographyAtom variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                    교적 명단 동기화 시 교사 행이 자동으로 반영되며, 아래에서 직접 추가·수정할 수도 있습니다. (올해 교사 출결 기록{' '}
+                    교적 명단 동기화 시 교사 행이 자동으로 반영되며, 아래에서 직접 추가·수정할 수도 있습니다. 표에서 담당 반을 고르면 바로 저장되고, 그 반의
+                    출석 화면에 선생님 이름이 나옵니다. (올해 교사 출결 기록{' '}
                     {recordedWeeks}주)
                 </TypographyAtom>
                 {error && (
@@ -214,7 +244,27 @@ export default function TeacherPanel({ department }: { department: DepartmentDet
                                     {t.name}
                                 </TableCell>
                                 <TableCell>{t.role ?? '-'}</TableCell>
-                                <TableCell>{className(t.classId)}</TableCell>
+                                <TableCell>
+                                    {department.classes.length === 0 ? (
+                                        '-'
+                                    ) : (
+                                        <TextField
+                                            select
+                                            size="small"
+                                            value={department.classes.some((c) => c.id === t.classId) ? t.classId : ''}
+                                            onChange={(e) => handleClassChange(t, e.target.value)}
+                                            slotProps={{ select: { displayEmpty: true }, htmlInput: { 'aria-label': `${t.name} 담당 반` } }}
+                                            sx={{ minWidth: 130 }}
+                                        >
+                                            <MenuItem value="">없음</MenuItem>
+                                            {department.classes.map((c) => (
+                                                <MenuItem key={c.id} value={c.id}>
+                                                    {c.name}
+                                                </MenuItem>
+                                            ))}
+                                        </TextField>
+                                    )}
+                                </TableCell>
                                 <TableCell>{t.phone ?? '-'}</TableCell>
                                 <TableCell>
                                     {t.attendanceRate !== null ? `${t.attendanceRate}% (${t.presentWeeks}/${t.totalWeeks})` : '-'}
